@@ -1,9 +1,14 @@
 import json
+import os
 from pathlib import Path
 import subprocess
-import tempfile
+import sys
 
-directory = Path(tempfile.mkdtemp(prefix="transport.", dir=Path(".raven").resolve()))
+if "RAVEN_RUN_DIR" not in os.environ:
+    os.execv(".raven/raven", [".raven/raven", "builds", "run", "--",
+                              sys.executable, "-B", __file__, *sys.argv[1:]])
+
+directory = Path(os.environ["RAVEN_RUN_DIR"])
 subprocess.run(["quint", "run", "specs/transport.qnt", "--backend", "rust",
                 "--invariant", "safe", "--max-samples", "200", "--max-steps", "50",
                 "--seed", "42", "--n-traces", "12", "--out-itf",

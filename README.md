@@ -17,7 +17,7 @@ mise run build
 .raven/viko all 150 | ffmpeg -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p math.mp4
 ```
 
-Choose `sine`, `derivative`, `integral` or `all`. The second argument is the frame count per scene, including both endpoints. FFmpeg is an optional external encoder. The library has no subprocess or video codec dependency.
+Choose `sine`, `derivative`, `integral`, `shear` or `all`. For the matrix lesson and its prerequisites, run `.raven/viko "行列を説明して" 121 > .raven/matrix.bgra` (or use `Explain matrix`). The second argument is the frame count per scene, including both endpoints. FFmpeg is an optional external encoder. The library has no subprocess or video codec dependency.
 
 ## From a topic to an animated explanation
 

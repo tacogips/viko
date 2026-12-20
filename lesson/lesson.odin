@@ -3,6 +3,7 @@ package lesson
 
 import a "../animation"
 import k "../knowledge"
+import ui "gekko:ui"
 import "core:math"
 import "core:fmt"
 import "core:strings"
@@ -17,7 +18,7 @@ explain :: proc(text:string, known:[]string, output:[]k.Step) -> (k.Lesson,k.Iss
 	for suffix in ([4]string{"を説明して","を可視化して","をアニメーションにして","について教えて"}) {
 		if strings.has_suffix(query,suffix) {query=query[:len(query)-len(suffix)];break}
 	}
-	return k.compile(k.math_catalog(),query,known,output)
+	return k.compile(k.full_catalog(),query,known,output)
 }
 
 // The caller retains both the lesson storage and the canvas label buffer.
@@ -28,13 +29,48 @@ sample :: proc(c:^a.Canvas, lesson:k.Lesson, ms:i64) -> bool {
 	if v,found:=a.resolve(topic.visual_id);found {
 		return a.sample(c,v,u64(local),u64(topic.duration_ms))
 	}
+	if ui.push_clip(c.window,c.bounds) != .None {return false}
+	defer ui.pop_clip(c.window)
 	t:=f64(local)/f64(topic.duration_ms)
 	a.rect(c,0,0,1280,720,a.BG)
 	a.label(c,68,54,17,"V I K O     /     F O U N D A T I O N S",a.MINT)
 	a.label(c,68,115,38,topic.narration,a.INK)
 	a.label(c,68,350,48,topic.formula,a.MINT)
 	switch topic.visual_id {
-	case "angle":
+	case "coordinates", "basis":
+        plane := a.Plane{{-1,-1},{5,3},{570,170},{1230,610}}
+        for x in -1..=5 {p,_:=a.project(plane,{f64(x),-1}); q,_:=a.project(plane,{f64(x),3}); a.line(c,p,q,a.GRID)}
+        for y in -1..=3 {p,_:=a.project(plane,{-1,f64(y)}); q,_:=a.project(plane,{5,f64(y)}); a.line(c,p,q,a.GRID)}
+        origin,_ := a.project(plane,{0,0})
+        xaxis0,_ := a.project(plane,{-1,0}); xaxis1,_ := a.project(plane,{5,0})
+        yaxis0,_ := a.project(plane,{0,-1}); yaxis1,_ := a.project(plane,{0,3})
+        a.line(c,xaxis0,xaxis1,a.DIM,2)
+        a.line(c,yaxis0,yaxis1,a.DIM,2)
+        for i in -1..=5 {p,_:=a.project(plane,{f64(i),0}); a.line(c,p+ a.Point{0,-5},p+a.Point{0,5},a.DIM,2)}
+        for i in -1..=3 {p,_:=a.project(plane,{0,f64(i)}); a.line(c,p+a.Point{-5,0},p+a.Point{5,0},a.DIM,2)}
+        a.dot(c,origin,4,a.INK)
+        progress := clamp(t*3,0.0,1.0)
+        rise := clamp((t-1.0/3.0)*3,0.0,1.0)
+        moving,_ := a.project(plane,{2*progress,0})
+        bend,_ := a.project(plane,{2,0})
+        rising,_ := a.project(plane,{2,2*rise})
+        a.line(c,origin,moving,a.MINT,4)
+        a.line(c,bend,rising,a.GOLD,4)
+        if topic.visual_id == "basis" {
+            a.line(c,{180,570},{240,570},a.MINT,4)
+            a.line(c,{180,570},{180,510},a.GOLD,4)
+            a.arrow_head(c,{180,570},{240,570},a.MINT,10)
+            a.arrow_head(c,{180,570},{180,510},a.GOLD,10)
+            a.label(c,245,575,18,"e₁",a.MINT)
+            a.label(c,185,510,18,"e₂",a.GOLD)
+            if progress >= 1 {a.arrow_head(c,{680,500},{900,500},a.MINT,12)}
+            if rise >= 1 {a.arrow_head(c,{900,500},{900,280},a.GOLD,12)}
+        }
+        if rise >= 1 {
+            a.line(c,{680,500},{900,280},a.BLUE,3)
+            a.dot(c,{900,280},7,a.BLUE)
+        }
+    case "angle":
 		theta:=1.5*math.PI*t
 		p:=a.Point{910+180*math.cos(theta),366-180*math.sin(theta)}
 		a.line(c,{910,366},{1090,366},a.DIM,3)

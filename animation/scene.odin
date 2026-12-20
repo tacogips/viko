@@ -6,13 +6,14 @@ import "core:fmt"
 import gp "gekko:scene_paint"
 import ui "gekko:ui"
 
-Visual :: enum {Sine, Derivative, Integral}
+Visual :: enum {Sine, Derivative, Integral, Shear}
 
 resolve :: proc(id:string) -> (Visual,bool) {
 	switch id {
 	case "sine": return .Sine,true
 	case "derivative": return .Derivative,true
 	case "integral": return .Integral,true
+    case "shear": return .Shear,true
 	}
 	return {},false
 }
@@ -161,13 +162,111 @@ sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
 	rect(c,0,0,1280,720,BG)
 	label(c,68,54,17,"V I K O     /     M A T H E M A T I C S",MINT)
-	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area"}
+	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area",.Shear="How a matrix moves a vector"}
 	label(c,66,115,43,titles[v],INK)
 	rect(c,68,681,1144,3,GRID)
 	rect(c,68,681,1144*t,3,MINT)
 	switch v {
 	case .Sine: sine(c,t)
 	case .Derivative,.Integral: calculus(c,v,t)
+    case .Shear: shear(c,t)
 	}
 	return ui.pop_clip(c.window) == .None && !c.failed
+}
+
+Shear_Geometry :: struct { s: f64, first, second, joint, tip: Point }
+
+shear_geometry :: proc(t:f64) -> Shear_Geometry {
+ s := clamp((t-0.125)*4.0/3.0,0.0,1.0)
+ return {s, {1,0}, {s,1}, {2,0}, {2+2*s,2}}
+}
+
+// Two wings stay symmetric around the direction of travel.
+arrow_head :: proc(c:^Canvas, from, tip:Point, color:Color, size:f64) {
+ dx,dy := tip.x-from.x,tip.y-from.y
+ length := math.sqrt(dx*dx+dy*dy)
+ if length <= 0 {return}
+ ux,uy := dx/length,dy/length
+ line(c,tip,{tip.x-size*ux-size*0.5*uy,tip.y-size*uy+size*0.5*ux},color,3)
+ line(c,tip,{tip.x-size*ux+size*0.5*uy,tip.y-size*uy-size*0.5*ux},color,3)
+}
+
+@(private)
+shear :: proc(c:^Canvas,t:f64) {
+ g := shear_geometry(t)
+ plane := Plane{{-1,-1},{5,3},{570,170},{1230,610}}
+ for x in -1..=5 {a,_:=project(plane,{f64(x),-1}); b,_:=project(plane,{f64(x),3}); line(c,a,b,GRID)}
+ for y in -1..=3 {a,_:=project(plane,{-1,f64(y)}); b,_:=project(plane,{5,f64(y)}); line(c,a,b,GRID)}
+ line(c,{570,500},{1230,500},DIM,2)
+ line(c,{680,170},{680,610},DIM,2)
+ for i in -1..=5 {line(c,{680+110*f64(i),495},{680+110*f64(i),505},DIM,2)}
+ for i in -1..=3 {line(c,{675,500-110*f64(i)},{685,500-110*f64(i)},DIM,2)}
+ for i in 0..<19 {
+  x:=666+f64(i)*12
+  line(c,{x,514},{x+6,514},DIM,2)
+  y:=514-f64(i)*12
+  line(c,{886,y},{886,y-6},DIM,2)
+ }
+ origin,_:=project(plane,{0,0})
+ joint,_:=project(plane,g.joint)
+ tip,_:=project(plane,g.tip)
+ line(c,origin,joint,MINT,6)
+ line(c,joint,tip,GOLD,6)
+ label(c,760,490,20,"2 Sₛe₁" if t >= 0.125 && t < 0.875 else "2 Ae₁" if t >= 0.875 else "2 e₁",MINT)
+ label(c,(joint.x+tip.x)/2+26,(joint.y+tip.y)/2+24,20,"2 Sₛe₂" if t >= 0.125 && t < 0.875 else "2 Ae₂" if t >= 0.875 else "2 e₂",GOLD)
+ line(c,origin,tip,BLUE,3)
+ line(c,tip,{tip.x-30,tip.y+10},BLUE,4)
+ line(c,tip,{tip.x-10,tip.y+30},BLUE,4)
+ // Fill a compact head with short strokes along the gold direction.
+ d:=tip-joint
+ length:=math.sqrt(d.x*d.x+d.y*d.y)
+ if length>0 {
+  u:=d/length
+  for i in 0..<11 {
+   depth:=f64(i)
+   center:=tip-u*depth
+   half:=depth*0.45
+   line(c,center+Point{-u.y,u.x}*half,center-Point{-u.y,u.x}*half,GOLD,2)
+  }
+ }
+ line(c,{900,500},{885,492},MINT,5)
+ line(c,{900,500},{885,508},MINT,5)
+ inset:=Point{180,570}
+ first:=inset+Point{60*g.first.x,-60*g.first.y}
+ second:=inset+Point{60*g.second.x,-60*g.second.y}
+ line(c,inset,first,MINT,4)
+ line(c,inset,second,GOLD,4)
+ line(c,{240,570},{230,565},MINT,3)
+ line(c,{240,570},{230,575},MINT,3)
+ arrow_head(c,inset,second,GOLD,12)
+ label(c,245,575,18,"Ae₁" if t >= 0.875 else "e₁" if t < 0.125 else "Sₛe₁",MINT)
+ label(c,second.x+8,second.y-8,18,"Ae₂" if t >= 0.875 else "e₂" if t < 0.125 else "Sₛe₂",GOLD)
+ label(c,340,565,20,"Original path",INK)
+ for i in 0..<4 {line(c,{340+f64(i)*14,580},{348+f64(i)*14,580},DIM,2)}
+ line(c,{396,580},{540,580},DIM,2)
+ line(c,{540,580},{666,514},DIM,2)
+ dot(c,{680,500},4,INK)
+ label(c,68,280,26,"v = 2e₁ + 2e₂",INK)
+ label(c,68,320,24,"2 Ae₁" if t >= 0.875 else "2 e₁" if t < 0.125 else "2 Sₛe₁",MINT)
+ label(c,220,320,24,"+  2 Ae₂" if t >= 0.875 else "+  2 e₂" if t < 0.125 else "+  2 Sₛe₂",GOLD)
+ label(c,68,360,24,"Av" if t >= 0.875 else "v" if t < 0.125 else "Sₛv",BLUE)
+ if t >= 0.125 {
+  label(c,68,165,22,"A: basis images",INK)
+  label(c,68,205,24,"S₁ = A =",INK)
+  // Matrix brackets enclose two stacked rows; colors identify the columns.
+  line(c,{190,177},{182,177},INK,2)
+  line(c,{182,177},{182,232},INK,2)
+  line(c,{182,232},{190,232},INK,2)
+  line(c,{260,177},{268,177},INK,2)
+  line(c,{268,177},{268,232},INK,2)
+  line(c,{268,232},{260,232},INK,2)
+  label(c,198,199,22,"1",MINT)
+  label(c,238,199,22,"1",GOLD)
+  label(c,198,226,22,"0",MINT)
+  label(c,238,226,22,"1",GOLD)
+  label(c,295,195,21,"Ae₁ = (1,0)",MINT)
+  label(c,295,228,21,"Ae₂ = (1,1)",GOLD)
+  label(c,68,250,20,"s: 0 → 1     Sₛ(x,y) = (x + sy, y)",INK)
+ }
+ if t >= 0.875 {label(c,68,410,23,"Av = 2(1,0) + 2(1,1) = (4,2)",INK)}
 }

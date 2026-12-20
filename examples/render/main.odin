@@ -11,7 +11,7 @@ import lesson "../../lesson"
 
 main :: proc() {
 	if !run() {
-		fmt.eprintln("viko <sine|derivative|integral|history|all|lesson request> <frames per scene> > raw.bgra")
+		fmt.eprintln("viko <sine|derivative|integral|shear|history|all|lesson request> <frames per scene> > raw.bgra")
 		os.exit(1)
 	}
 }
@@ -37,7 +37,10 @@ run :: proc() -> bool {
 	if gp.init(&p,{max_quads=32768,max_labels=64})!=.None {return false}
 	defer gp.destroy(&p)
 	gen:u64
-	for visual in a.Visual {
+	visuals := [3]a.Visual{.Sine, .Derivative, .Integral}
+	if !all {visuals[0] = v}
+	for visual, index in visuals {
+		if !all && index > 0 {break}
 		if !all && v!=visual {continue}
 		for i in 0..<n {
 			defer free_all(context.temp_allocator)

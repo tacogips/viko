@@ -134,6 +134,8 @@ derivatives := [?]string{"微分"}
 @(private)
 integrals := [?]string{"積分"}
 @(private)
+matrix_aliases := [?]string{"行列"}
+@(private)
 topics := [?]Topic{
  {"angle",angles[:],"Measure a turn in radians.","θ = s/r","angle",1000},
  {"function",functions[:],"Map each input to one output.","y = f(x)","function",1000},
@@ -141,8 +143,12 @@ topics := [?]Topic{
  {"limit",limits[:],"Follow the output as the input approaches a point.","limₓ→ₐ f(x)","limit",1500},
  {"derivative",derivatives[:],"Take the limit of secant slopes.","limₕ→₀ (f(x+h)−f(x))/h","derivative",2500},
  {"integral",integrals[:],"Refine a sum of signed areas.","∫ₐᵇ f(x) dx","integral",2500},
+ {"coordinates",nil,"Locate a vector by its coordinates.","v = (2,2)","coordinates",2000},
+ {"basis",nil,"Build a vector from basis directions.","v = 2e₁ + 2e₂","basis",2000},
+ {"matrix",matrix_aliases[:],"Transform the basis directions.","Av = 2Ae₁ + 2Ae₂","shear",8000},
 }
 @(private)
-edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires}}
-math_catalog :: proc() -> Catalog {return {topics[:],edges[:]}}
+edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires},{"matrix","basis",.Requires},{"matrix","coordinates",.Requires},{"basis","coordinates",.Requires}}
+math_catalog :: proc() -> Catalog {return {topics[:6],edges[:5]}}
+full_catalog :: proc() -> Catalog {return {topics[:],edges[:]}}
 demo :: proc(text: string) -> (string,bool) { storage: [6]Step; l,e:=compile(math_catalog(),text,nil,storage[:]); if e.code==.None && (l.target=="sine" || l.target=="derivative" || l.target=="integral") {return l.steps[len(l.steps)-1].topic.visual_id,true}; return "",false }
