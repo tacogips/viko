@@ -61,9 +61,9 @@ hidden directories. Use the compiler closure check below for indirect imports.
    mise exec -- python .agents/skills/odin-package-design/scripts/deps.py counter
    ```
 
-   On first use the helper prepares an absent Raven home automatically. If
-   preparation publishes the Raven link but fails on a dangling `_apalache-out`,
-   it exits immediately; retry separately to reuse the published home. Follow
+   The helper validates configured placement and runs paired preparation on every
+   invocation. If either output conflicts, it exits before compiling. Address
+   the conflicting entry independently before retrying. Follow
    the pre-HOME preparation sequence in AGENTS.md for isolated runs. Run
    `mise run verify:packages` to check the full package graph.
 
