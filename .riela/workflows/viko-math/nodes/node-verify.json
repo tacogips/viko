@@ -1,0 +1,13 @@
+{
+  "id": "verify",
+  "nodeType": "command",
+  "command": {
+    "executable": "/usr/bin/env",
+    "arguments": [
+      "python3",
+      "-B",
+      "-c",
+      "import json,subprocess\np=subprocess.run(['mise','run','test:knowledge'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)\nprint(json.dumps({'when':{'passed':p.returncode==0},'payload':{'exitCode':p.returncode,'log':p.stdout[-3500:]}}))"
+    ]
+  }
+}

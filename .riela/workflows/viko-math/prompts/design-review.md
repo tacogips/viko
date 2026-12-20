@@ -1,0 +1,1 @@
+Read docs/viko/brief.md first and comply with its boundaries. Review design.md for feasibility and coverage, not implementation. Write docs/viko/design-review.md. Return only JSON {"when":{"approved":false},"payload":{"findings":"details"}} with true only on approval.

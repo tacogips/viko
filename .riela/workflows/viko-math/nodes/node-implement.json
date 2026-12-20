@@ -1,0 +1,9 @@
+{
+  "id": "implement",
+  "executionBackend": "codex-agent",
+  "model": "gpt-6.1-terra",
+  "effort": "medium",
+  "agentSandbox": "workspace-write",
+  "promptTemplateFile": "prompts/implement.md",
+  "variables": {}
+}

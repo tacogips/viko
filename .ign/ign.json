@@ -1,0 +1,15 @@
+{
+  "template": {
+    "url": "https://github.com/tacogips/ign-template/odin-v1",
+    "path": "odin-v1",
+    "ref": "main"
+  },
+  "hash": "ef2be95a08c2f2ccee31829da439e66fcf63ccf5388d9ad8189ba5fc8fe252c2",
+  "metadata": {
+    "generated_at": "2026-12-20T14:17:09.711422+09:00",
+    "generated_by": "ign checkout",
+    "template_name": "odin-v1",
+    "template_version": "1.0.0",
+    "ign_version": "0.1.26"
+  }
+}

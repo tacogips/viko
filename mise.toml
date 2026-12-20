@@ -1,0 +1,64 @@
+[tools]
+python = "3.13.18"
+odin = "dev-2026-12"
+java = "temurin-21.0.13.1+2.0.LTS"
+
+[tools."github:quint-co/quint"]
+version = "0.35.0"
+format = "raw"
+bin = "quint"
+
+[tools."github:quint-co/quint".platforms]
+macos-x64 = { asset_pattern = "quint-macos-amd64" }
+macos-arm64 = { asset_pattern = "quint-macos-arm64" }
+linux-x64 = { asset_pattern = "quint-linux-amd64" }
+linux-arm64 = { asset_pattern = "quint-linux-arm64" }
+windows-x64 = { asset_pattern = "quint-pc-amd64.exe", bin = "quint.exe" }
+[tools."github:leanprover/lean4"]
+version = "4.36.0"
+strip_components = 1
+bin_path = "bin"
+filter_bins = ["lean", "lake"]
+
+[tools."github:leanprover/lean4".platforms]
+macos-x64 = { asset_pattern = "lean-*-darwin.tar.zst" }
+macos-arm64 = { asset_pattern = "lean-*-darwin_aarch64.tar.zst" }
+linux-x64 = { asset_pattern = "lean-*-linux.tar.zst" }
+linux-arm64 = { asset_pattern = "lean-*-linux_aarch64.tar.zst" }
+windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
+
+[env]
+_.path = ["./bin"]
+
+[tasks.prepare]
+run = "python -B cli/build_paths.py"
+
+[tasks."test:knowledge"]
+depends = ["prepare"]
+run = "odin test knowledge -vet -out:.raven/knowledge-test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true"
+
+[tasks."build:raven"]
+depends = ["prepare"]
+run = "odin build vendor/raven/cli -out:.raven/raven"
+
+[tasks.prove]
+depends = ["build:raven"]
+run = ".raven/raven lean prove proofs/Timeline.lean"
+
+[tasks.model]
+depends = ["build:raven"]
+run = [".raven/raven quint check specs/transport.qnt", "odin build tests/replay -collection:gekko=vendor/gekko -vet -out:.raven/replay", "python -B scripts/replay.py"]
+
+[tasks."test:animation"]
+depends = ["prepare"]
+run = "odin test animation -collection:gekko=vendor/gekko -vet -out:.raven/animation-test -define:ODIN_TEST_INLINE=true -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true"
+
+[tasks.build]
+depends = ["prepare"]
+run = "odin build examples/render -vet -collection:gekko=vendor/gekko -out:.raven/viko"
+
+[tasks."verify:packages"]
+run = "python -B scripts/packages.py"
+
+[tasks.test]
+depends = ["verify:packages","prove","model","test:animation","test:knowledge","build"]

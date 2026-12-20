@@ -1,0 +1,1 @@
+Read docs/viko/brief.md first and comply with its boundaries. Independently review real code, tests and verification outcome against the brief. Write docs/viko/review.md including any concrete defects. Approve only with passing verification and complete behavior. Return only JSON {"when":{"approved":false},"payload":{"findings":"details"}} with true only on approval.

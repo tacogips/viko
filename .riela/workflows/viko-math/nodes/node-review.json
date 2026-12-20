@@ -1,0 +1,15 @@
+{
+  "id": "review",
+  "executionBackend": "codex-agent",
+  "model": "gpt-6.2-sol",
+  "effort": "medium",
+  "agentSandbox": "workspace-write",
+  "promptTemplateFile": "prompts/review.md",
+  "variables": {},
+  "output": {
+    "description": "Return approval and findings",
+    "jsonSchema": {
+      "type": "object"
+    }
+  }
+}

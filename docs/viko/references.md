@@ -1,0 +1,7 @@
+# Reference review
+
+[Manim](https://github.com/ManimCommunity/manim) organizes animation around scenes and time-dependent mathematical objects. Viko samples geometry from absolute time so a document host can seek without replay.
+
+[Math-To-Manim](https://github.com/HarleyCoops/Math-To-Manim/blob/main/legacy/Math-To-Manim/docs/REVERSE_KNOWLEDGE_TREE.md) decomposes the target backwards, then teaches from foundations. Separate discovery, validation, sequencing and rendering. Use a shared prerequisite once even when two paths reach it. Keep edges inspectable for the author. A catalog can come from a human or a provider. Never execute generated code.
+
+Sources examined for this release include [Scene](https://github.com/ManimCommunity/manim/blob/637c86fd63af247eee6adde55fb9280a8e2ac422/manim/scene/scene.py) and the [reverse tree design](https://github.com/HarleyCoops/Math-To-Manim/blob/ae61448c2fd22ebc1aee38959ddf96e797cd320f/legacy/Math-To-Manim/docs/REVERSE_KNOWLEDGE_TREE.md). Manim groups timed actions into sections through Scene. Viko records each section as a visual ID and explicit interval so seeking requires no previous renderer state. Math-To-Manim discovers requirements recursively and orders explanations from the bottom up. Viko uses catalog edges and bounded traversal, retaining narration and formulas as data. This allows an offline host to reject cycles before presentation.

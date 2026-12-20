@@ -1,0 +1,7 @@
+{
+  "variables": {
+    "GITHUB_REPOSITORY": "tacogips/viko",
+    "HOMEBREW_TAP": "tacogips/homebrew-tap",
+    "PROJECT_NAME": "viko"
+  }
+}
