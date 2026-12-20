@@ -56,3 +56,19 @@ two_hosts_without_allocations :: proc(t:^testing.T) {
 	testing.expect(t,valid)
 	testing.expect_value(t,tracker.total_allocation_count,i64(0))
 }
+
+@(test)
+oversized_references :: proc(t:^testing.T) {
+	bytes:[257]u8
+	for &b in bytes {b='a'}
+	long:=string(bytes[:])
+	c:=math_catalog()
+	_,e:=plan(c,long,nil,nil)
+	testing.expect_value(t,e.code,Code.LimitExceeded)
+	known:=[1]string{long}
+	_,e=compile(c,"unknown",known[:],nil)
+	testing.expect_value(t,e.code,Code.LimitExceeded)
+	edges:=[1]Edge{{"sine",long,.Requires}}
+	_,e=plan({c.topics,edges[:]},"sine",nil,nil)
+	testing.expect_value(t,e.code,Code.LimitExceeded)
+}
