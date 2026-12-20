@@ -7,7 +7,7 @@ import a "../../animation"
 
 main :: proc() {
 	t := a.Transport{duration=10}
-	fmt.println(t.now,t.running)
+	fmt.println(t.now,t.running,a.pythagoras_phase(f64(t.now)/10))
 	if len(os.args)%2!=1 {os.exit(2)}
 	for i:=1;i<len(os.args);i+=2 {
 		n,ok:=strconv.parse_int(os.args[i+1])
@@ -21,6 +21,6 @@ main :: proc() {
 		case: os.exit(2)
 		}
 		t=a.advance(t,action,u64(n))
-		fmt.println(t.now,t.running)
+		fmt.println(t.now,t.running,a.pythagoras_phase(f64(t.now)/10))
 	}
 }

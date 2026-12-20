@@ -117,3 +117,84 @@ for scene, selector in enumerate(("sine", "derivative", "integral")):
     if segment != subprocess.check_output([renderer, selector, "5"]):
         raise SystemExit(f"All scene {scene} differs from its direct capture")
 print("Verified direct shear and all-scene captures and rejected an unknown prompt")
+
+# Pythagoras: verify the actual construction, not merely the progress rail.
+# Filled areas are translucent over BG; outlines use the opaque palette above.
+center_fill = (137, 156, 57)  # 0.65 * mint + 0.35 * BG, in BGRA order
+triangle_fill = (67, 121, 162)  # 0.62 * gold + 0.38 * BG
+# Thirteen samples span the 12-second scene, placing frame 6 at six seconds.
+raw = subprocess.check_output([renderer, "pythagoras", "13"])
+if len(raw) != 13 * size:
+    raise SystemExit("Wrong byte count for Pythagoras")
+pythagoras_frames = [raw[i * size:(i + 1) * size] for i in range(13)]
+middle, final = pythagoras_frames[6], pythagoras_frames[12]
+if middle == final or any(frame[3::4] != b"\xff" * (size // 4) for frame in (middle, final)):
+    raise SystemExit("Static or transparent Pythagoras frame")
+landmark(middle, 1020, 270, mint, "Pythagoras intermediate inner edge")
+landmark(final, 930, 390, center_fill, "Pythagoras final center")
+for x, y in ((780, 240), (1080, 240), (1080, 540), (780, 540)):
+    landmark(final, x, y, triangle_fill, "Pythagoras final triangle")
+center = 4 * (390 * width + 930)
+if all(abs(middle[center + i] - center_fill[i]) <= 45 for i in range(3)):
+    raise SystemExit("Pythagoras center filled before the final proof")
+
+# A topic request must traverse the angle foundation and render the proof.
+for prompt in ("Explain Pythagorean theorem", "三平方の定理を説明して", "ピタゴラスの定理を説明して"):
+    raw = subprocess.check_output([renderer, prompt, "14"])
+    if len(raw) != 14 * size or raw[3::4] != b"\xff" * (14 * size // 4):
+        raise SystemExit(f"Wrong size or transparency for {prompt}")
+    lesson_frames = [raw[i * size:(i + 1) * size] for i in range(14)]
+    landmark(lesson_frames[7], 1020, 270, mint, f"{prompt} inner edge")
+    landmark(lesson_frames[-1], 930, 390, center_fill, f"{prompt} final center")
+    for x, y in ((780, 240), (1080, 240), (1080, 540), (780, 540)):
+        landmark(lesson_frames[-1], x, y, triangle_fill, f"{prompt} final triangle")
+    if plot(lesson_frames[0]) == plot(lesson_frames[7]) or plot(lesson_frames[7]) == plot(lesson_frames[-1]):
+        raise SystemExit(f"Missing foundation or proof progression for {prompt}")
+
+# Sample halfway through the one-second angle prerequisite to inspect its arc.
+raw = subprocess.check_output([renderer, "Explain Pythagorean theorem", "27"])
+if len(raw) != 27 * size:
+    raise SystemExit("Wrong byte count for angle prerequisite")
+first_angle, half_angle = raw[:size], raw[size:2 * size]
+landmark(first_angle, 1000, 366, gold, "initial angle ray", radius=3, tolerance=30)
+landmark(half_angle, 846, 302, gold, "halfway angle ray", radius=4, tolerance=30)
+landmark(half_angle, 1037, 239, mint, "halfway angle arc", radius=4, tolerance=30)
+
+# Capture the public lesson in a real offset slot on a contrasting host surface.
+slot_width, slot_height = 900, 500
+slot_size = slot_width * slot_height * 4
+raw = subprocess.check_output([renderer, "pythagoras-slot", "2"])
+if len(raw) != 3 * slot_size:
+    raise SystemExit("Wrong embedded slot byte count")
+slot_frames = [raw[i * slot_size:(i + 1) * slot_size] for i in range(3)]
+exterior = slot_frames[0][:4]
+for frame in slot_frames:
+    for y in range(slot_height):
+        row = frame[y * slot_width * 4:(y + 1) * slot_width * 4]
+        if y < 29 or y >= 389:
+            outside = row
+        else:
+            outside = row[:37 * 4] + row[677 * 4:]
+        if outside != exterior * (len(outside) // 4):
+            raise SystemExit("Embedded slot altered exterior pixels")
+if len(set(slot_frames)) != 3:
+    raise SystemExit("Embedded lesson did not progress")
+# Reuse the full-size landmark oracle with slot dimensions and transformed coordinates.
+width, height = slot_width, slot_height
+for frame, x, y, color, name in [
+    (slot_frames[1], 1020, 270, mint, "inner edge"),
+    (slot_frames[2], 930, 390, center_fill, "center"),
+    *[(slot_frames[2], x, y, triangle_fill, "triangle")
+      for x, y in ((780, 240), (1080, 240), (1080, 540), (780, 540))],
+]:
+    landmark(frame, 37 + x / 2, 29 + y / 2, color, "embedded " + name, radius=3)
+# Separate title and equation regions from both the plot and progress rail.
+def ink_count(frame, x0, y0, x1, y1):
+    return sum(1 for y in range(y0, y1) for x in range(x0, x1)
+               if max(frame[4 * (y * width + x):4 * (y * width + x) + 3]) > 160)
+if ink_count(slot_frames[2], 70, 130, 300, 148) < 15:
+    raise SystemExit("Missing embedded theorem label")
+if ink_count(slot_frames[2], 70, 157, 300, 177) < 15:
+    raise SystemExit("Missing embedded final equation")
+width, height = 1280, 720
+landmark(final, 1190, 390, (26, 15, 10), "Pythagoras background", radius=0, tolerance=4)

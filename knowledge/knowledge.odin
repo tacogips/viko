@@ -140,6 +140,8 @@ integrals := [?]string{"積分"}
 @(private)
 matrix_aliases := [?]string{"行列"}
 @(private)
+pythagoras_aliases := [?]string{"Pythagorean theorem","三平方の定理","ピタゴラスの定理"}
+@(private)
 topics := [?]Topic{
  {"angle",angles[:],"Measure a turn in radians.","θ = s/r","angle",1000},
  {"function",functions[:],"Map each input to one output.","y = f(x)","function",1000},
@@ -150,9 +152,10 @@ topics := [?]Topic{
  {"coordinates",nil,"Locate a vector by its coordinates.","v = (2,2)","coordinates",2000},
  {"basis",nil,"Build a vector from basis directions.","v = 2e₁ + 2e₂","basis",2000},
  {"matrix",matrix_aliases[:],"Transform the basis directions.","Av = 2Ae₁ + 2Ae₂","shear",8000},
+ {"pythagoras",pythagoras_aliases[:],"Prove the theorem by area.","a² + b² = c²","pythagoras",12000},
 }
 @(private)
-edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires},{"matrix","basis",.Requires},{"matrix","coordinates",.Requires},{"basis","coordinates",.Requires}}
+edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires},{"matrix","basis",.Requires},{"matrix","coordinates",.Requires},{"basis","coordinates",.Requires},{"pythagoras","angle",.Requires}}
 math_catalog :: proc() -> Catalog {return {topics[:6],edges[:5]}}
 full_catalog :: proc() -> Catalog {return {topics[:],edges[:]}}
 demo :: proc(text: string) -> (string,bool) { storage: [6]Step; l,e:=compile(math_catalog(),text,nil,storage[:]); if e.code==.None && (l.target=="sine" || l.target=="derivative" || l.target=="integral") {return l.steps[len(l.steps)-1].topic.visual_id,true}; return "",false }

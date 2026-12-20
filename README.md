@@ -54,3 +54,5 @@ Use `Plane`, `project` and `unproject` to convert between mathematical coordinat
 `mise run prove` checks time clamping, monotonicity, a secant polynomial identity and the midpoint quadrature formula for x² on [0,3] in Lean. The proofs cover exact arithmetic. Odin tests separately compare floating-point areas against the formula for 2 through 64 rectangles. `mise run model` simulates a bounded transport in Quint and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
 
 See [design references](docs/viko/references.md) and the [lesson compiler plan](docs/viko/design.md).
+
+Pythagoras construction: `.raven/viko pythagoras 13 > .raven/proof.bgra`. For the prerequisite and construction together, use `.raven/viko "Explain Pythagorean theorem" 14 > .raven/lesson.bgra`.

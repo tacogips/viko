@@ -43,7 +43,7 @@ run = "odin build vendor/raven/cli -out:.raven/raven"
 
 [tasks.prove]
 depends = ["build:raven"]
-run = [".raven/raven lean prove proofs/Timeline.lean", ".raven/raven lean prove proofs/Calculus.lean", ".raven/raven lean prove proofs/Shear.lean"]
+run = [".raven/raven lean prove proofs/Timeline.lean", ".raven/raven lean prove proofs/Calculus.lean", ".raven/raven lean prove proofs/Shear.lean", ".raven/raven lean prove proofs/Pythagoras.lean"]
 
 [tasks.model]
 depends = ["build:raven"]

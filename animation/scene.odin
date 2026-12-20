@@ -6,7 +6,7 @@ import "core:fmt"
 import gp "gekko:scene_paint"
 import ui "gekko:ui"
 
-Visual :: enum {Sine, Derivative, Integral, Shear}
+Visual :: enum {Sine, Derivative, Integral, Shear, Pythagoras}
 
 resolve :: proc(id:string) -> (Visual,bool) {
 	switch id {
@@ -14,6 +14,7 @@ resolve :: proc(id:string) -> (Visual,bool) {
 	case "derivative": return .Derivative,true
 	case "integral": return .Integral,true
     case "shear": return .Shear,true
+    case "pythagoras": return .Pythagoras,true
 	}
 	return {},false
 }
@@ -162,12 +163,12 @@ valid_canvas :: proc(c:^Canvas) -> bool {
 // Append to a host-owned frame. No window creation, implicit clock or nested frame.
 // Supply a 16:9 rectangle, enough label slots and a live temporary allocator.
 sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
-	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Shear) {return false}
+	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Pythagoras) {return false}
 	t := f64(elapsed(now,0,duration))/f64(duration)
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
 	rect(c,0,0,1280,720,BG)
 	label(c,68,54,17,"V I K O     /     M A T H E M A T I C S",MINT)
-	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area",.Shear="How a matrix moves a vector"}
+	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area",.Shear="How a matrix moves a vector",.Pythagoras="Pythagoras by area"}
 	label(c,66,115,43,titles[v],INK)
 	rect(c,68,681,1144,3,GRID)
 	rect(c,68,681,1144*t,3,MINT)
@@ -175,6 +176,7 @@ sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
 	case .Sine: sine(c,t)
 	case .Derivative,.Integral: calculus(c,v,t)
     case .Shear: shear(c,t)
+    case .Pythagoras: pythagoras(c,t)
 	}
 	return ui.pop_clip(c.window) == .None && !c.failed
 }
@@ -281,4 +283,148 @@ shear :: proc(c:^Canvas,t:f64) {
   label(c,68,250,20,"s: 0 → 1     Sₛ(x,y) = (x + sy, y)",INK)
  }
  if t >= 0.875 {label(c,68,410,23,"Av = 2(1,0) + 2(1,1) = (4,2)",INK)}
+}
+
+// The four fixed cuts are quarter turns of one another; no triangle deforms.
+// Fill a convex polygon with horizontal strips, keeping all paint in the UI API.
+fill_convex :: proc(c:^Canvas, vertices:[]Point, color:Color) {
+ for y:=180; y<600; y+=3 {
+  scan:=f64(y)+1.5
+  left,right:=f64(1e9),f64(-1e9)
+  for i in 0..<len(vertices) {
+   a,b:=vertices[i],vertices[(i+1)%len(vertices)]
+   if (a.y<=scan && scan<b.y) || (b.y<=scan && scan<a.y) {
+    x:=a.x+(scan-a.y)*(b.x-a.x)/(b.y-a.y)
+    left=min(left,x); right=max(right,x)
+   }
+  }
+  if right>left {rect(c,left,f64(y),right-left,3,color)}
+ }
+}
+
+pythagoras_geometry :: proc(a,b:f64) -> (corners,cuts:[4]Point, ok:bool) {
+ if !(a>0 && b>0) || math.is_inf(a) || math.is_inf(b) || math.is_inf(a+b) {return {},{},false}
+ s := a+b
+ if s == a || s == b {return {},{},false}
+ return [4]Point{{0,0},{s,0},{s,s},{0,s}}, [4]Point{{a,0},{s,a},{b,s},{0,b}}, true
+}
+
+// Smoothstep keeps each reveal continuous at both ends.
+reveal :: proc(seconds, start, finish:f64) -> f64 {
+ x := clamp((seconds-start)/(finish-start), 0.0, 1.0)
+ return x*x*(3-2*x)
+}
+
+fade_color :: proc(color:Color, amount:f64) -> Color {
+ result := color
+ result.a *= f32(amount)
+ return result
+}
+
+partial_line :: proc(c:^Canvas, a,b:Point, amount:f64, color:Color, width:f64) {
+ if amount > 0 {line(c,a,{a.x+(b.x-a.x)*amount,a.y+(b.y-a.y)*amount},color,width)}
+}
+
+// The two unit vectors point from the vertex into the marked angle.
+angle_corner :: proc(c:^Canvas, p,u,v:Point, size:f64, color:Color) {
+ a := Point{p.x+u.x*size,p.y+u.y*size}
+ b := Point{a.x+v.x*size,a.y+v.y*size}
+ d := Point{p.x+v.x*size,p.y+v.y*size}
+ line(c,a,b,color,2); line(c,b,d,color,2)
+}
+
+angle_arc :: proc(c:^Canvas, p:Point, radius, start, finish:f64, color:Color) {
+ previous := Point{p.x+radius*math.cos(start),p.y+radius*math.sin(start)}
+ for i in 1..=12 {
+  a := start+(finish-start)*f64(i)/12
+  next := Point{p.x+radius*math.cos(a),p.y+radius*math.sin(a)}
+  line(c,previous,next,color,2)
+  previous = next
+ }
+}
+
+// Storyboard phase at normalized scene time; shared by rendering and replay.
+pythagoras_phase :: proc(t:f64) -> int {
+ sec := t*12
+ if sec < 2 {return 0}
+ if sec < 5 {return 1}
+ if sec < 8 {return 2}
+ if sec < 10 {return 3}
+ if sec < 11 {return 4}
+ return 5
+}
+
+pythagoras :: proc(c:^Canvas,t:f64) {
+ corners,cuts,_ := pythagoras_geometry(3,4)
+ for i in 0..<4 {corners[i] = {720+60*corners[i].x,180+60*corners[i].y}; cuts[i] = {720+60*cuts[i].x,180+60*cuts[i].y}}
+ sec := t*12
+ for i in 0..<4 {
+  start := 0.7 if i == 0 else 2.0+f64(i-1)*0.65
+  opacity := reveal(sec,start,start+0.6)
+  if opacity > 0 {
+   triangle := [3]Point{corners[i],cuts[i],cuts[(i+3)%4]}
+   fill_convex(c,triangle[:],fade_color(GOLD,0.62*opacity))
+  }
+ }
+ center := reveal(sec,8,8.5)
+ if center > 0 {fill_convex(c,cuts[:],fade_color(MINT,0.65*center))}
+ for i in 0..<4 {
+  partial_line(c,corners[i],corners[(i+1)%4],reveal(sec,f64(i)*0.22,f64(i)*0.22+0.65),INK,3)
+  start := 0.7 if i == 0 else 2.0+f64(i-1)*0.65
+  amount := reveal(sec,start,start+0.6)
+  partial_line(c,cuts[(i+3)%4],cuts[i],amount,GOLD,3)
+  if amount > 0 {
+   u := Point{(cuts[i].x-corners[i].x)/180,(cuts[i].y-corners[i].y)/180}
+   v := Point{(cuts[(i+3)%4].x-corners[i].x)/240,(cuts[(i+3)%4].y-corners[i].y)/240}
+   angle_corner(c,corners[i],u,v,18,fade_color(INK,amount))
+  }
+ }
+ for i in 0..<4 {partial_line(c,cuts[i],cuts[(i+1)%4],reveal(sec,5+f64(i)*0.28,5.5+f64(i)*0.28),MINT,4)}
+ if sec >= 6.5 && sec < 8 {
+  for i in 0..<4 {
+   prev,next := cuts[(i+3)%4],cuts[(i+1)%4]
+   u := Point{(prev.x-cuts[i].x)/300,(prev.y-cuts[i].y)/300}
+   v := Point{(next.x-cuts[i].x)/300,(next.y-cuts[i].y)/300}
+   angle_corner(c,cuts[i],u,v,22,fade_color(MINT,reveal(sec,6.5,7.2)))
+  }
+ }
+ phase := pythagoras_phase(t)
+ if phase == 0 {
+  label(c,68,230,27,"A right triangle",INK)
+  label(c,68,280,24,"Triangle area = ab / 2",GOLD)
+  label(c,68,320,21,"Half of an a × b rectangle",DIM)
+ } else if phase == 1 {
+  label(c,68,230,27,"Four matching triangles",INK)
+  label(c,68,280,24,"Each area = ab / 2",GOLD)
+ } else if phase == 2 {
+  label(c,68,230,27,"The center has equal sides",INK)
+  label(c,68,280,24,"α + β = 90°",GOLD)
+  label(c,68,325,24,"180° − (α + β) = 90°",MINT)
+  label(c,68,370,22,"So the center is a square",INK)
+ } else if phase == 3 {
+  label(c,68,230,27,"Subtract the triangles",INK)
+  label(c,68,285,26,"c² = (a+b)² − 4(ab/2)",MINT)
+ } else if phase == 4 {
+  label(c,68,230,27,"Expand and cancel",INK)
+  label(c,68,285,25,"c² = a² + 2ab + b² − 2ab",INK)
+  label(c,68,330,23,"+2ab and −2ab cancel",GOLD)
+ } else {
+  label(c,68,230,27,"The Pythagorean theorem",INK)
+  label(c,68,290,34,"a² + b² = c²",MINT)
+ }
+ if sec < 5 {
+  label(c,790,165,22,"a",GOLD); label(c,1020,165,22,"b",GOLD)
+  label(c,690,310,22,"b",GOLD); label(c,850,310,22,"c",INK)
+ }
+ if sec >= 1.2 && sec < 5.5 {
+  angle_arc(c,{900,180},48,2.2142974356,math.PI,INK)
+  angle_arc(c,{720,420},48,-math.PI/2,-0.927295218,INK)
+  label(c,826,222,20,"α",INK); label(c,740,350,20,"β",INK)
+ }
+ if sec >= 5.5 && sec < 8 {
+  angle_arc(c,{900,180},48,2.2142974356,math.PI,INK)
+  angle_arc(c,{900,180},48,0,0.643501109,INK)
+  label(c,826,222,20,"α",INK); label(c,988,219,20,"β",INK)
+ }
+ if sec >= 8.5 {label(c,910,405,28,"c²",INK)}
 }

@@ -7,6 +7,48 @@ import "core:mem"
 import ui "gekko:ui"
 import gp "gekko:scene_paint"
 
+@(test)
+pythagoras_geometry_invariants :: proc(t:^testing.T) {
+ for legs in ([4][2]f64{{3,4},{4,3},{2,2},{1.5,2}}) {
+  a,b:=legs.x,legs.y
+  corners,cuts,ok:=pythagoras_geometry(a,b)
+  testing.expect(t,ok)
+  // Each cut must lie on its corresponding outer side, strictly between
+  // corners; equal-length orthogonal edges alone do not establish placement.
+  s:=a+b
+  testing.expect(t,cuts[0].y==0 && cuts[0].x>0 && cuts[0].x<s)
+  testing.expect(t,cuts[1].x==s && cuts[1].y>0 && cuts[1].y<s)
+  testing.expect(t,cuts[2].y==s && cuts[2].x>0 && cuts[2].x<s)
+  testing.expect(t,cuts[3].x==0 && cuts[3].y>0 && cuts[3].y<s)
+  // Shoelace area independently checks that the leftover center and all
+  // four corner triangles partition the enclosing square.
+  twice_center:f64
+  for i in 0..<4 {
+   p,q:=cuts[i],cuts[(i+1)%4]
+   twice_center+=p.x*q.y-p.y*q.x
+  }
+  testing.expect(t,math.abs(math.abs(twice_center)/2+4*(a*b/2)-(a+b)*(a+b))<1e-9)
+  for i in 0..<4 {
+   p,q,r:=cuts[i],cuts[(i+1)%4],cuts[(i+2)%4]
+   dx,dy:=q.x-p.x,q.y-p.y
+   ex,ey:=r.x-q.x,r.y-q.y
+   testing.expect(t,math.abs(dx*dx+dy*dy-(a*a+b*b))<1e-9)
+   testing.expect(t,math.abs(dx*ex+dy*ey)<1e-9)
+   u,v:=cuts[i],cuts[(i+3)%4]
+   x,y:=u.x-corners[i].x,u.y-corners[i].y
+   z,w:=v.x-corners[i].x,v.y-corners[i].y
+   testing.expect(t,math.abs(x*x+y*y-a*a)<1e-9)
+   testing.expect(t,math.abs(z*z+w*w-b*b)<1e-9)
+   testing.expect(t,math.abs(x*z+y*w)<1e-9)
+   testing.expect(t,math.abs(math.abs(x*w-y*z)-a*b)<1e-9)
+  }
+ }
+ for legs in ([4][2]f64{{0,1},{-1,1},{1,0},{1,-1}}) {
+  _,_,ok:=pythagoras_geometry(legs.x,legs.y)
+  testing.expect(t,!ok)
+ }
+}
+
 Sampler_Fault_Allocator :: struct {backing: mem.Allocator, fail: bool, rejected: int, limit: int, attempts: int}
 sampler_fault_alloc :: proc(data:rawptr, mode:mem.Allocator_Mode, size,alignment:int, old_memory:rawptr, old_size:int, loc := #caller_location) -> ([]byte,mem.Allocator_Error) {
  f:=(^Sampler_Fault_Allocator)(data)
@@ -135,9 +177,16 @@ embedded_frames :: proc(t:^testing.T) {
 			testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
 			testing.expect(t,sample(&c,v,ms,1000))
 			_,e:=ui.commit_frame(&w)
-			testing.expect(t,e==.None && c.count>=6)
+			testing.expect(t,e==.None)
 			cmds:=ui.window_commands(&w)
-			testing.expect(t,len(cmds)>300 && len(cmds)<32768)
+			if v == .Pythagoras {
+				// The construction starts with an empty diagram and reveals its
+				// geometry over time; its explanatory labels are always present.
+				testing.expect(t,c.count>=2 && len(cmds)<32768)
+				if ms > 0 {testing.expect(t,len(cmds)>0)}
+			} else {
+				testing.expect(t,c.count>=6 && len(cmds)>300 && len(cmds)<32768)
+			}
 			for cmd in cmds {
 				testing.expect_value(t,cmd.clip.b,ui.Bounds{32,42,672,402})
 			}
@@ -407,4 +456,136 @@ sampler_rejects_invalid_visual_and_overflowing_viewport :: proc(t:^testing.T) {
  testing.expect(t,!c.failed && c.count==1 && labels[0].text=="host" && labels[1].text=="sentinel")
  _,err:=ui.commit_frame(&w)
  testing.expect(t,err==.None && len(ui.window_commands(&w))==0)
+}
+
+@(test)
+pythagoras_invalid_and_exhaustion :: proc(t:^testing.T) {
+ for bad in ([3]f64{math.nan_f64(), math.inf_f64(1), math.inf_f64(-1)}) {
+  _,_,left_ok:=pythagoras_geometry(bad,4)
+  _,_,right_ok:=pythagoras_geometry(3,bad)
+  testing.expect(t,!left_ok && !right_ok)
+ }
+ for legs in ([5][2]f64{{1e300,1},{1,1e300},{0,1},{-1,2},{1e308,1e308}}) {
+  _,_,ok:=pythagoras_geometry(legs.x,legs.y)
+  testing.expect(t,!ok)
+ }
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ labels:[1]gp.Label
+ c:=Canvas{window=&w,labels=labels[:],bounds={0,0,640,360},scale=1}
+ testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+ testing.expect(t,ui.push_clip(&w,c.bounds)==.None)
+ testing.expect(t,!sample(&c,.Pythagoras,0,0))
+ testing.expect(t,!sample(&c,.Pythagoras,0,12000) && c.failed)
+ testing.expect(t,ui.pop_clip(&w)==.None)
+ testing.expect(t,ui.pop_clip(&w)==.Clip_Underflow)
+ ui.abort_frame(&w)
+}
+
+@(test)
+pythagoras_overshoot_matches_endpoint :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ expected:[]ui.Command
+ for time,i in ([2]u64{12000,max(u64)}) {
+  labels:[64]gp.Label
+  c:=Canvas{window=&w,labels=labels[:],bounds={0,0,640,360},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,.Pythagoras,time,12000))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  commands:=ui.window_commands(&w)
+  if i==0 {expected=make([]ui.Command,len(commands),context.temp_allocator); copy(expected,commands)} else if testing.expect(t,len(commands)==len(expected)) {
+   for command,j in commands {testing.expect_value(t,command,expected[j])}
+  }
+ }
+}
+
+@(test)
+pythagoras_warmed_sampling_allocations :: proc(t:^testing.T) {
+ fault:=Sampler_Fault_Allocator{backing=context.allocator}
+ w:ui.Window
+ ui.window_init(&w,mem.Allocator{procedure=sampler_fault_alloc,data=&fault})
+ defer ui.window_close(&w)
+ labels:[64]gp.Label
+ // Warm both frame buffers at every sample time before counting allocations.
+ for _ in 0..<2 {
+  for i in 0..=120 {
+   c:=Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+   testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+   testing.expect(t,sample(&c,.Pythagoras,u64(i*100),12000))
+   _,err:=ui.commit_frame(&w)
+   testing.expect(t,err==.None)
+  }
+ }
+ fault.fail=true
+ context_fault:=Sampler_Fault_Allocator{backing=context.allocator,fail=true}
+ temp_fault:=Sampler_Fault_Allocator{backing=context.temp_allocator,fail=true}
+ for i in 0..=120 {
+  c:=Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  sampled:bool
+  {
+   context.allocator=mem.Allocator{procedure=sampler_fault_alloc,data=&context_fault}
+   context.temp_allocator=mem.Allocator{procedure=sampler_fault_alloc,data=&temp_fault}
+   sampled=sample(&c,.Pythagoras,u64(i*100),12000)
+  }
+  testing.expect(t,sampled)
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+ }
+ testing.expect_value(t,context_fault.attempts,0)
+ testing.expect_value(t,temp_fault.attempts,0)
+ testing.expect_value(t,fault.attempts,0)
+ fault.fail=false
+}
+
+// Completed center edges retain their projected positions across later phase changes.
+@(test)
+pythagoras_boundary_vertices :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for ms in ([15]u64{1999,2000,2001,4999,5000,5001,7999,8000,8001,9999,10000,10001,10999,11000,11001}) {
+  labels:[64]gp.Label
+  c:=Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,.Pythagoras,ms,12000))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  // Fixed points on both leg segments of each enclosing edge. These are
+  // independent of the geometry helper and remain visible at every boundary.
+  for vertex in ([8]Point{{810,180},{1020,180},{1140,270},{1140,480},{1050,600},{840,600},{720,510},{720,300}}) {
+   q:=point(&c,vertex)
+   found:=false
+   for cmd in ui.window_commands(&w) {
+    if cmd.color.r==INK.r && cmd.color.g==INK.g && cmd.color.b==INK.b && q.x>=cmd.rect.left-1 && q.x<=cmd.rect.left+cmd.rect.width+1 && q.y>=cmd.rect.top-1 && q.y<=cmd.rect.top+cmd.rect.height+1 {found=true}
+   }
+   testing.expect(t,found)
+  }
+  // The first triangle's cut is complete before the first boundary. The
+  // remaining cuts are complete by the five-second boundary.
+  cuts := [4]Point{{810,300},{1020,270},{1050,480},{840,510}}
+  for vertex,i in cuts {
+   if i>0 && ms<4999 {continue}
+   q:=point(&c,vertex)
+   found:=false
+   for cmd in ui.window_commands(&w) {
+    if cmd.color.r==GOLD.r && cmd.color.g==GOLD.g && cmd.color.b==GOLD.b && q.x>=cmd.rect.left-1 && q.x<=cmd.rect.left+cmd.rect.width+1 && q.y>=cmd.rect.top-1 && q.y<=cmd.rect.top+cmd.rect.height+1 {found=true}
+   }
+   testing.expect(t,found)
+  }
+  if ms<7999 {continue}
+  for vertex in ([4]Point{{900,180},{1140,360},{960,600},{720,420}}) {
+   q:=point(&c,vertex)
+   found:=false
+   for cmd in ui.window_commands(&w) {
+    if cmd.color.r==MINT.r && cmd.color.g==MINT.g && cmd.color.b==MINT.b && q.x>=cmd.rect.left-3 && q.x<=cmd.rect.left+cmd.rect.width+3 && q.y>=cmd.rect.top-3 && q.y<=cmd.rect.top+cmd.rect.height+3 {found=true}
+   }
+   testing.expect(t,found)
+  }
+ }
 }

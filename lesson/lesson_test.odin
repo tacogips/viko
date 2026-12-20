@@ -458,9 +458,11 @@ explain_survives_disposable_request_storage :: proc(t:^testing.T) {
  lesson, issue := explain(string(query[:]), known[:], steps[:])
  if !testing.expect(t, issue.code == .None && len(lesson.steps) == 2) {return}
  catalog := k.full_catalog()
- testing.expect(t, &lesson.steps[0] == &steps[0] && raw_data(lesson.target) == raw_data(catalog.topics[8].id))
+ matrix_topic, basis: k.Topic
+ for topic in catalog.topics {if topic.id=="matrix" {matrix_topic=topic}; if topic.id=="basis" {basis=topic}}
+ testing.expect(t, &lesson.steps[0] == &steps[0] && raw_data(lesson.target) == raw_data(matrix_topic.id))
  for step,i in lesson.steps {
-  original := catalog.topics[7+i]
+  original := basis if i==0 else matrix_topic
   testing.expect(t, raw_data(step.topic.id) == raw_data(original.id) && raw_data(step.topic.formula) == raw_data(original.formula) && raw_data(step.topic.narration) == raw_data(original.narration) && raw_data(step.topic.visual_id) == raw_data(original.visual_id) && raw_data(step.topic.aliases) == raw_data(original.aliases))
  }
  testing.expect(t, steps[2].topic.id == "tail" && steps[2].topic.formula == "tail" && steps[2].start_ms == 99)
@@ -577,12 +579,28 @@ relation_clip_modes_and_edge_limit :: proc(t:^testing.T) {
 }
 
 @(test)
+pythagoras_requests_and_prerequisite :: proc(t:^testing.T) {
+ steps:[16]k.Step
+ for query in ([5]string{"pythagoras", "Pythagorean theorem", "Explain Pythagorean theorem", "三平方の定理", "ピタゴラスの定理を説明して"}) {
+  l,e:=explain(query,nil,steps[:])
+  if !testing.expect(t,e.code==.None && len(l.steps)==2) {continue}
+  testing.expect(t,l.steps[0].topic.id=="angle" && l.steps[1].topic.id=="pythagoras")
+  testing.expect(t,l.steps[1].topic.visual_id=="pythagoras")
+ }
+ known:=[1]string{"angle"}
+ l,e:=explain("pythagoras",known[:],steps[:])
+ testing.expect(t,e.code==.None && len(l.steps)==1 && l.steps[0].topic.id=="pythagoras")
+ _,bad:=explain("Explain Pythagorean theorem and integral",nil,steps[:])
+ testing.expect(t,bad.code==.UnknownText)
+}
+
+@(test)
 all_topics_direct_and_reordered_seeks :: proc(t:^testing.T) {
  defer free_all(context.temp_allocator)
  w:ui.Window
  ui.window_init(&w)
  defer ui.window_close(&w)
- for query in ([9]string{"angle","function","sine","limit","derivative","integral","coordinates","basis","matrix"}) {
+ for query in ([10]string{"angle","function","sine","limit","derivative","integral","coordinates","basis","matrix","pythagoras"}) {
   steps:[16]k.Step
   l,e:=explain(query,nil,steps[:])
   if !testing.expect(t,e.code==.None && len(l.steps)>0) {continue}
@@ -789,5 +807,148 @@ relation_large_disjoint_slot_preserves_host :: proc(t:^testing.T) {
   testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
   _,err:=ui.commit_frame(&w)
   testing.expect(t,err==.None)
+ }
+}
+
+@(test)
+pythagoras_acute_labels_public_scene :: proc(t:^testing.T) {
+ steps:[16]k.Step
+ known:=[1]string{"angle"}
+ l,e:=explain("pythagoras",known[:],steps[:])
+ if !testing.expect(t,e.code==.None && len(l.steps)==1 && l.steps[0].topic.visual_id=="pythagoras") {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ // Before 5.5 seconds beta marks the lower-left acute angle. Afterwards
+ // it marks the angle on the right of the upper central vertex.
+ for ms in ([5]i64{1500,5499,5500,6000,7999}) {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,l,ms))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None && len(ui.window_commands(&w))>0)
+  alpha,beta:gp.Label
+  na,nb:=0,0
+  for item in labels[:c.count] {
+   if item.text=="α" {alpha=item; na+=1}
+   if item.text=="β" {beta=item; nb+=1}
+  }
+  if !testing.expect(t,na==1 && nb==1) {continue}
+  testing.expect(t,alpha.baseline.x>800 && alpha.baseline.x<880 && alpha.baseline.y>180 && alpha.baseline.y<250)
+  if ms<5500 {
+   testing.expect(t,beta.baseline.x>720 && beta.baseline.x<790 && beta.baseline.y>320 && beta.baseline.y<420)
+  } else {
+   testing.expect(t,beta.baseline.x>940 && beta.baseline.x<1020 && beta.baseline.y>180 && beta.baseline.y<250)
+  }
+  testing.expect(t,abs(alpha.baseline.x-beta.baseline.x)>40 || abs(alpha.baseline.y-beta.baseline.y)>40)
+ }
+}
+
+@(test)
+pythagoras_public_timeline :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ steps:[16]k.Step
+ l,e:=explain("Explain Pythagorean theorem",nil,steps[:])
+ if !testing.expect(t,e.code==.None && len(l.steps)==2 && l.total_ms==13000) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for ms in ([7]i64{-1,0,999,1000,7000,12999,13000}) {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect_value(t,sample(&c,l,ms),ms>=0 && ms<13000)
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+ }
+ // The final public lesson frame must contain the theorem itself.
+ {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,l,12999))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  found:=false
+  for item in labels[:c.count] {if item.text=="a² + b² = c²" {found=true}}
+  testing.expect(t,found)
+ }
+ step:=[1]k.Step{l.steps[1]}
+ step[0].start_ms=0
+ direct:=k.Lesson{target=l.target,steps=step[:],total_ms=step[0].topic.duration_ms}
+ commands:[]ui.Command
+ saved:[]gp.Label
+ for pass in 0..<3 {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  subject:=l
+  ms:i64=7000
+  if pass==0 {subject=direct; ms=6000}
+  testing.expect(t,sample(&c,subject,ms))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  actual:=ui.window_commands(&w)
+  if pass==0 {
+   commands=make([]ui.Command,len(actual),context.temp_allocator)
+   copy(commands,actual)
+   saved=make([]gp.Label,c.count,context.temp_allocator)
+   copy(saved,labels[:c.count])
+  } else {
+   if testing.expect(t,len(actual)==len(commands)) {for command,i in actual {testing.expect_value(t,command,commands[i])}}
+   if testing.expect(t,c.count==len(saved)) {for label,i in labels[:c.count] {testing.expect_value(t,label,saved[i])}}
+  }
+ }
+}
+
+@(test)
+pythagoras_public_construction_transitions :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ steps:[16]k.Step
+ l,e:=explain("Explain Pythagorean theorem",nil,steps[:])
+ if !testing.expect(t,e.code==.None && len(l.steps)==2) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ times := [4]i64{2000,4000,9500,11500}
+ expected := [4]string{"A right triangle", "Four matching triangles", "Subtract the triangles", "Expand and cancel"}
+ for ms,i in times {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,l,ms))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  found:=false
+  for item in labels[:c.count] {if item.text==expected[i] {found=true}}
+  testing.expect(t,found)
+ }
+}
+
+@(test)
+pythagoras_angle_ray_and_arc :: proc(t:^testing.T) {
+ steps:[16]k.Step
+ l,e:=explain("Explain Pythagorean theorem",nil,steps[:])
+ if !testing.expect(t,e.code==.None && len(l.steps)==2 && l.steps[0].topic.id=="angle" && l.steps[1].start_ms==1000) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for ms in ([2]i64{0,500}) {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,l,ms))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  ray,arc:=false,false
+  x,y:f32=1000,366
+  if ms==500 {x,y=846.36,302.36}
+  for cmd in ui.window_commands(&w) {
+   if cmd.color==a.GOLD && x>=cmd.rect.left-2 && x<=cmd.rect.left+cmd.rect.width+2 && y>=cmd.rect.top-2 && y<=cmd.rect.top+cmd.rect.height+2 {ray=true}
+   if cmd.color==a.MINT && 1037.28>=cmd.rect.left-2 && 1037.28<=cmd.rect.left+cmd.rect.width+2 && 238.72>=cmd.rect.top-2 && 238.72<=cmd.rect.top+cmd.rect.height+2 {arc=true}
+  }
+  testing.expect(t,ray)
+  if ms==500 {testing.expect(t,arc)}
  }
 }
