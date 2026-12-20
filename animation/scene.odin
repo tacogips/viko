@@ -39,23 +39,24 @@ BG :: Color{0.039,0.059,0.10,1}
 
 @(private)
 point :: proc(c:^Canvas,p:Point) -> ui.Point {
-	return {c.bounds.left+f32(p.x)*c.bounds.width/1280,c.bounds.top+f32(p.y)*c.bounds.height/720}
+	return {f32(f64(c.bounds.left)+p.x*f64(c.bounds.width)/1280),f32(f64(c.bounds.top)+p.y*f64(c.bounds.height)/720)}
 }
 
 line :: proc(c:^Canvas,a,b:Point,color:Color,width:f64=2) {
 	if c.failed {return}
-	c.failed = ui.add_segment(c.window,point(c,a),point(c,b),f32(width)*c.bounds.width/1280,c.scale,color) != .None
+	c.failed = ui.add_segment(c.window,point(c,a),point(c,b),f32(width*f64(c.bounds.width)/1280),c.scale,color) != .None
 }
 
 rect :: proc(c:^Canvas,x,y,w,h:f64,color:Color) {
 	if c.failed || w<=0 || h<=0 {return}
 	a := point(c,{x,y})
-	c.failed = ui.add_decoration(c.window,{a.x,a.y,f32(w)*c.bounds.width/1280,f32(h)*c.bounds.height/720},.Ordinary,color) != .None
+	c.failed = ui.add_decoration(c.window,{a.x,a.y,f32(w*f64(c.bounds.width)/1280),f32(h*f64(c.bounds.height)/720)},.Ordinary,color) != .None
 }
 
 // The host keeps borrowed text alive until draw or capture returns.
 label :: proc(c:^Canvas,x,y,size:f64,s:string,color:Color) {
-	if c.count >= len(c.labels) {c.failed=true; return}
+	if c.failed {return}
+	if c.count < 0 || c.count >= len(c.labels) {c.failed=true; return}
 	a := point(c,{x,y})
 	c.labels[c.count]={text=s,baseline={f64(a.x),f64(a.y)},clip=c.bounds,size_pt=size*f64(c.bounds.width)/1280,tint=color}
 	c.count += 1
@@ -154,10 +155,14 @@ calculus :: proc(c:^Canvas,v:Visual,t:f64) {
 	label(c,68,642,22,"The tangent follows the instantaneous rate of change." if v == .Derivative else "Midpoint sums approach the area under the curve.",DIM)
 }
 
+valid_canvas :: proc(c:^Canvas) -> bool {
+ return c != nil && c.window != nil && !c.failed && c.count >= 0 && c.count <= len(c.labels) && c.bounds.width > 0 && c.bounds.height > 0 && ui.viewport_valid(c.bounds) && c.scale > 0 && c.scale <= 16
+}
+
 // Append to a host-owned frame. No window creation, implicit clock or nested frame.
 // Supply a 16:9 rectangle, enough label slots and a live temporary allocator.
 sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
-	if c == nil || c.window == nil || duration == 0 || c.bounds.width <= 0 || c.bounds.height <= 0 || !(c.scale>0 && c.scale<=16) {return false}
+	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Shear) {return false}
 	t := f64(elapsed(now,0,duration))/f64(duration)
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
 	rect(c,0,0,1280,720,BG)
@@ -215,8 +220,15 @@ shear :: proc(c:^Canvas,t:f64) {
  label(c,760,490,20,"2 Sₛe₁" if t >= 0.125 && t < 0.875 else "2 Ae₁" if t >= 0.875 else "2 e₁",MINT)
  label(c,(joint.x+tip.x)/2+26,(joint.y+tip.y)/2+24,20,"2 Sₛe₂" if t >= 0.125 && t < 0.875 else "2 Ae₂" if t >= 0.875 else "2 e₂",GOLD)
  line(c,origin,tip,BLUE,3)
- line(c,tip,{tip.x-30,tip.y+10},BLUE,4)
- line(c,tip,{tip.x-10,tip.y+30},BLUE,4)
+ dblue:=tip-origin
+ blue_len:=math.sqrt(dblue.x*dblue.x+dblue.y*dblue.y)
+ if blue_len>0 {
+  u:=dblue/blue_len
+  back:=20*math.sqrt(2.0)
+  side:=10*math.sqrt(2.0)
+  line(c,tip,tip-u*back+Point{-u.y,u.x}*side,BLUE,4)
+  line(c,tip,tip-u*back-Point{-u.y,u.x}*side,BLUE,4)
+ }
  // Fill a compact head with short strokes along the gold direction.
  d:=tip-joint
  length:=math.sqrt(d.x*d.x+d.y*d.y)

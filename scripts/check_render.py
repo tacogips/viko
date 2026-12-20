@@ -4,6 +4,7 @@ import subprocess
 import math
 
 renderer = Path(".raven/viko")
+subprocess.run([renderer, "ownership-check", "2"], check=True)
 width, height = 1280, 720
 size = width * height * 4
 for prompt in ("正弦を説明して", "Explain derivative", "積分を可視化して", "history"):
@@ -54,6 +55,15 @@ def landmark(frame, x, y, color, name, radius=4, tolerance=45):
 
 mint, gold, blue = (196, 232, 82), (92, 186, 255), (255, 163, 125)
 dim, grid = (201, 176, 156), (66, 46, 33)
+def blue_wings(frame, tip_x, name):
+    dx, dy = tip_x - 680, -220
+    length = math.hypot(dx, dy)
+    ux, uy = dx / length, dy / length
+    for sign in (-1, 1):
+        x = tip_x + 0.7 * (-20 * math.sqrt(2) * ux + sign * 10 * math.sqrt(2) * -uy)
+        y = 280 + 0.7 * (-20 * math.sqrt(2) * uy + sign * 10 * math.sqrt(2) * ux)
+        landmark(frame, x, y, blue, f"{name} wing {sign}", radius=2, tolerance=45)
+
 for index in (0, 5, 8, 11, 16):
     frame = shear_frames[index]
     s = max(0, min(1, (index / 16 - 0.125) * 4 / 3))
@@ -64,7 +74,7 @@ for index in (0, 5, 8, 11, 16):
     length = math.hypot(220 * s, 220)
     landmark(frame, tip_x - 9 * 220 * s / length - 4 * 220 / length, 280 + 9 * 220 / length - 4 * 220 * s / length,
              gold, f"gold head wing frame {index}", radius=0, tolerance=30)
-    landmark(frame, tip_x - 24, 288, blue, f"shared blue head wing frame {index}", radius=0, tolerance=30)
+    blue_wings(frame, tip_x, f"blue head frame {index}")
     for x, y in ((669, 514), (705, 514), (886, 487), (886, 451)):
         landmark(frame, x, y, dim, f"fixed dash frame {index}", radius=2, tolerance=30)
     for x, y in ((572, 172), (1228, 172), (572, 608), (1228, 608)):
@@ -95,7 +105,7 @@ for prompt in ("Explain matrix", "行列を説明して"):
     landmark(matrix, 750, 500, mint, f"{prompt} matrix first shaft")
     landmark(matrix, 1010, 390, gold, f"{prompt} matrix second shaft")
     landmark(matrix, 1111, 284, gold, f"{prompt} matrix gold head wing", radius=0, tolerance=30)
-    landmark(matrix, 1096, 288, blue, f"{prompt} matrix blue head wing", radius=0, tolerance=30)
+    blue_wings(matrix, 1120, f"{prompt} matrix blue head")
 
 all_raw = subprocess.check_output([renderer, "all", "5"])
 if len(all_raw) != 3 * 5 * size:

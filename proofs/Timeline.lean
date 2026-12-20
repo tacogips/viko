@@ -20,3 +20,16 @@ theorem monotone (a b start duration : Nat) (h : a ≤ b) :
     elapsed a start duration ≤ elapsed b start duration := by
   unfold elapsed
   omega
+
+-- Adjacent positive cues partition their shared span at the boundary.
+theorem adjacent_partition (start first second now : Nat)
+    (_hfirst : 0 < first) (_hsecond : 0 < second)
+    (hstart : start ≤ now) (hend : now < start + first + second) :
+    (start ≤ now ∧ now < start + first) ∨
+    (start + first ≤ now ∧ now < start + first + second) := by
+  omega
+
+theorem cue_local_bound (start duration now : Nat)
+    (hstart : start ≤ now) (hend : now < start + duration) :
+    now - start < duration := by
+  omega

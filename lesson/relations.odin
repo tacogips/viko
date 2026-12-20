@@ -4,12 +4,13 @@ package lesson
 import a "../animation"
 import k "../knowledge"
 import "core:math"
+import ui "gekko:ui"
 
 // A small directed diagram in authored order. Unlike cue_at this deliberately
 // displays contextual links as well as mandatory prerequisites.
 relations :: proc(c:^a.Canvas, catalog:k.Catalog, title:string, ms,duration:u64) -> bool {
 	n:=len(catalog.topics)
-	if c==nil || c.window==nil || n<2 || n>6 || duration==0 || len(catalog.edges)>12 {return false}
+	if !a.valid_canvas(c) || n<2 || n>6 || duration==0 || len(catalog.edges)>12 {return false}
 	nodes:[6]a.Point
 	for topic,i in catalog.topics {
 		if topic.id=="" {return false}
@@ -26,6 +27,7 @@ relations :: proc(c:^a.Canvas, catalog:k.Catalog, title:string, ms,duration:u64)
 		if src<0 || dst<0 || src==dst || int(edge.kind)<0 || int(edge.kind)>2 {return false}
 		ends[i]={src,dst}
 	}
+	if ui.push_clip(c.window,c.bounds) != .None {return false}
 	t:=f64(min(ms,duration))/f64(duration)
 	a.rect(c,0,0,1280,720,a.BG)
 	a.label(c,68,54,17,"V I K O     /     C O N N E C T I O N S",a.MINT)
@@ -63,5 +65,5 @@ relations :: proc(c:^a.Canvas, catalog:k.Catalog, title:string, ms,duration:u64)
 	}
 	a.rect(c,68,681,1144,3,a.GRID)
 	a.rect(c,68,681,1144*t,3,a.MINT)
-	return !c.failed
+	return ui.pop_clip(c.window) == .None && !c.failed
 }

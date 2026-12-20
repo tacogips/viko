@@ -25,6 +25,7 @@ run :: proc() -> bool {
 	storage:[16]k.Step
 	plan:k.Lesson
 	history:=os.args[1]=="history"
+	if os.args[1]=="ownership-check" {return ownership_capture_check()}
 	if !found && !all && !history {
 		program,issue:=lesson.explain(os.args[1],nil,storage[:])
 		if issue.code!=.None || program.total_ms<=0 {return false}

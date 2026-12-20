@@ -3,10 +3,74 @@
 package lesson
 
 import "core:testing"
+import "core:mem"
 import k "../knowledge"
 import a "../animation"
 import ui "gekko:ui"
 import gp "gekko:scene_paint"
+
+Lesson_Fault :: struct {backing:mem.Allocator, fail:bool, attempts, rejected, allocations:int}
+lesson_fault_alloc :: proc(data:rawptr, mode:mem.Allocator_Mode, size,alignment:int, old_memory:rawptr, old_size:int, loc := #caller_location) -> ([]byte,mem.Allocator_Error) {
+ f:=(^Lesson_Fault)(data)
+ #partial switch mode {
+ case .Alloc,.Alloc_Non_Zeroed,.Resize,.Resize_Non_Zeroed:
+  f.allocations+=1
+  if f.fail {f.attempts+=1; if f.attempts>1 {f.rejected+=1; return nil,.Out_Of_Memory}}
+ }
+ return f.backing.procedure(f.backing.data,mode,size,alignment,old_memory,old_size,loc)
+}
+
+@(test)
+coordinates_allocation_rollback :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ track:mem.Tracking_Allocator
+ mem.tracking_allocator_init(&track,context.allocator)
+ defer mem.tracking_allocator_destroy(&track)
+ fault:=Lesson_Fault{backing=mem.tracking_allocator(&track)}
+ w:ui.Window
+ ui.window_init(&w,mem.Allocator{procedure=lesson_fault_alloc,data=&fault})
+ steps:[16]k.Step
+ lesson,issue:=explain("coordinates",nil,steps[:])
+ if !testing.expect(t,issue.code==.None) {ui.window_close(&w); return}
+ labels:[64]gp.Label
+ labels[0].text="host"
+ c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={0,0,640,360},scale=1}
+ testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+ testing.expect(t,sample(&c,lesson,0))
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ previous:=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+ copy(previous,ui.window_commands(&w))
+ expected:=make([]gp.Label,c.count,context.temp_allocator)
+ copy(expected,labels[:c.count])
+ labels[4].text="tail sentinel"
+ c.count=1
+ testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+ testing.expect(t,ui.push_clip(&w,c.bounds)==.None)
+ testing.expect(t,ui.pop_clip(&w)==.None)
+ fault.fail=true
+ testing.expect(t,!sample(&c,lesson,0))
+ testing.expect(t,fault.rejected>0 && c.failed && c.count==4)
+ testing.expect_value(t,labels[0].text,"host")
+ testing.expect_value(t,labels[4].text,"tail sentinel")
+ for i in 1..<4 {testing.expect_value(t,labels[i],expected[i])}
+ testing.expect(t,ui.pop_clip(&w)==.Allocation_Failed)
+ ui.abort_frame(&w)
+ actual:=ui.window_commands(&w)
+ if testing.expect(t,len(actual)==len(previous)) {for cmd,i in actual {testing.expect_value(t,cmd,previous[i])}}
+ fault.fail=false
+ c.count=1
+ c.failed=false
+ testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+ testing.expect(t,sample(&c,lesson,0))
+ _,err=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ actual=ui.window_commands(&w)
+ if testing.expect(t,len(actual)==len(previous)) {for cmd,i in actual {testing.expect_value(t,cmd,previous[i])}}
+ if testing.expect(t,c.count==len(expected)) {for item,i in labels[:c.count] {testing.expect_value(t,item,expected[i])}}
+ ui.window_close(&w)
+ testing.expect_value(t,len(track.allocation_map),0)
+}
 
 @(test)
 seek_in_compiled_explanations :: proc(t:^testing.T) {
@@ -191,4 +255,539 @@ matrix_slot_clip_restores_larger_host :: proc(t:^testing.T) {
 			}
 		}
 	}
+}
+
+@(test)
+relation_nested_clip_and_completion :: proc(t:^testing.T) {
+	defer free_all(context.temp_allocator)
+	w:ui.Window
+	ui.window_init(&w)
+	defer ui.window_close(&w)
+	for scale in ([2]f32{1,2}) {
+		completed_commands: []ui.Command
+		completed_labels: []gp.Label
+		for ms in ([2]u64{1500,3000}) {
+			labels:[64]gp.Label
+			c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=scale}
+			testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+			testing.expect(t,ui.push_clip(&w,{0,0,400,200})==.None)
+			testing.expect(t,relations(&c,k.math_catalog(),"Relations",ms,1500))
+			testing.expect(t,ui.add_decoration(&w,{100,80,10,10},.Ordinary,a.INK)==.None)
+			testing.expect(t,ui.pop_clip(&w)==.None)
+			_,err:=ui.commit_frame(&w)
+			testing.expect(t,err==.None)
+			commands:=ui.window_commands(&w)
+			if ms == 1500 {
+				completed_commands = make([]ui.Command, len(commands), context.temp_allocator)
+				copy(completed_commands, commands)
+				completed_labels = make([]gp.Label, c.count, context.temp_allocator)
+				copy(completed_labels, labels[:c.count])
+			} else {
+				if testing.expect(t, len(commands) == len(completed_commands)) {
+					for cmd, i in commands {testing.expect_value(t, cmd, completed_commands[i])}
+				}
+				if testing.expect(t, c.count == len(completed_labels)) {
+					for label, i in labels[:c.count] {testing.expect_value(t, label, completed_labels[i])}
+				}
+			}
+			if testing.expect(t,len(commands)>1) {
+				for cmd in commands[:len(commands)-1] {testing.expect_value(t,cmd.clip.b,ui.Bounds{37,29,400,200})}
+				testing.expect_value(t,commands[len(commands)-1].clip.b,ui.Bounds{0,0,400,200})
+			}
+		}
+	}
+}
+
+@(test)
+relation_rejects_bad_diagrams :: proc(t:^testing.T) {
+	w:ui.Window
+	ui.window_init(&w)
+	defer ui.window_close(&w)
+	labels:[64]gp.Label
+	labels[0].text="host"
+ labels[1].text="sentinel"
+ c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=2}
+	topics:=[7]k.Topic{{id="a"},{id="b"},{id="c"},{id="d"},{id="e"},{id="f"},{id="g"}}
+	edges:[13]k.Edge
+	for &edge in edges {edge={from="a",to="b",kind=.Requires}}
+	testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+	testing.expect(t,!relations(&c,{topics=topics[:1]},"",0,1))
+	testing.expect(t,!relations(&c,{topics=topics[:]},"",0,1))
+	testing.expect(t,!relations(&c,{topics=topics[:2],edges=edges[:]},"",0,1))
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,0))
+	topics[1].id="a"
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,1))
+	topics[1].id=""
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,1))
+	topics[1].id="b"
+	for edge in ([3]k.Edge{{from="a",to="missing"},{from="a",to="a"},{from="a",to="b",kind=k.Relation(99)}}) {
+		one:=[1]k.Edge{edge}
+		testing.expect(t,!relations(&c,{topics=topics[:2],edges=one[:]},"",0,1))
+	}
+	c.scale=0
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,1))
+	c.scale=32
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,1))
+	c.scale=2
+	c.bounds={37,29,0,360}
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,1))
+	c.bounds={37,29,640,0}
+	testing.expect(t,!relations(&c,{topics=topics[:2]},"",0,1))
+	testing.expect(t,c.count==1 && !c.failed)
+ testing.expect_value(t,labels[0].text,"host")
+ testing.expect_value(t,labels[1].text,"sentinel")
+ testing.expect(t,ui.add_decoration(&w,{5,6,7,8},.Ordinary,a.INK)==.None)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ commands:=ui.window_commands(&w)
+ if testing.expect(t,len(commands)==2) {
+  testing.expect_value(t,commands[0].rect,ui.Rect{1,2,3,4})
+  testing.expect_value(t,commands[1].rect,ui.Rect{5,6,7,8})
+  for cmd in commands {testing.expect_value(t,cmd.clip.b,ui.Bounds{0,0,900,500})}
+ }
+}
+
+@(test)
+public_sample_preflight_preserves_host_and_recovers :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ labels:[64]gp.Label
+ labels[0].text="host prefix"
+ labels[63].text="tail sentinel"
+ labels[1].text="first sentinel"
+ c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=1}
+ steps:[16]k.Step
+ lesson,issue:=explain("matrix",nil,steps[:])
+ if !testing.expect(t,issue.code==.None) {return}
+ host:=ui.Rect{0,0,900,500}
+ testing.expect(t,ui.begin_frame(&w,host)==.None)
+ testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+ testing.expect(t,ui.add_decoration(&w,{5,6,7,8},.Ordinary,a.INK)==.None)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ reference:=make([]ui.Command,len(ui.window_commands(&w)))
+ defer delete(reference)
+ copy(reference,ui.window_commands(&w))
+ for case_id in 0..<14 {
+  testing.expect(t,ui.begin_frame(&w,host)==.None)
+  testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+  bad:=c
+  bad_lesson:=lesson
+  bad_steps:[1]k.Step
+  bad_steps[0]=lesson.steps[0]
+  bad_lesson.steps=bad_steps[:]
+  switch case_id {
+  case 0: bad.scale=0
+  case 1: bad.bounds.width=0
+  case 2: bad.count=-1
+  case 3: bad.failed=true
+  case 4: bad_steps[0].topic.visual_id="unknown"
+  case 5: bad_steps[0].start_ms=-1
+  case 6: bad_steps[0].topic.duration_ms=0
+  case 7: bad.scale=32
+  case 8: bad.count=len(labels)+1
+  case 9: bad_steps[0].start_ms=1
+  case 10: bad_steps[0].topic.duration_ms=1
+  case 11: bad.bounds={3e38,29,3e38,360}
+  case 12: bad.bounds.width=-1
+  case 13: bad_steps[0].start_ms=10
+  }
+  seek:=i64(1) if case_id==10 else i64(5) if case_id==13 else i64(0)
+  testing.expect(t,!sample(&bad,bad_lesson,seek))
+  testing.expect_value(t,bad.count,(-1 if case_id==2 else len(labels)+1 if case_id==8 else c.count))
+  testing.expect_value(t,bad.failed,case_id==3)
+  testing.expect_value(t,labels[0].text,"host prefix")
+  testing.expect_value(t,labels[1].text,"first sentinel")
+  testing.expect_value(t,labels[63].text,"tail sentinel")
+  testing.expect(t,ui.add_decoration(&w,{5,6,7,8},.Ordinary,a.INK)==.None)
+  _,e:=ui.commit_frame(&w)
+  testing.expect(t,e==.None)
+  actual:=ui.window_commands(&w)
+  if testing.expect(t,len(actual)==len(reference)) {for cmd,i in actual {testing.expect_value(t,cmd,reference[i])}}
+ }
+ testing.expect(t,ui.begin_frame(&w,host)==.None)
+ testing.expect(t,sample(&c,lesson,0))
+ _,e:=ui.commit_frame(&w)
+ testing.expect(t,e==.None && c.count>1)
+ testing.expect_value(t,labels[0].text,"host prefix")
+ testing.expect_value(t,labels[63].text,"tail sentinel")
+}
+
+@(test)
+embedded_labels_borrow_caller_text_and_slot_clip :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for scale in ([2]f32{1,2}) {
+  title := [5]u8{'T','i','t','l','e'}
+  topic := [5]u8{'A','l','p','h','a'}
+  formula := [3]u8{'x','+','1'}
+  topics := [2]k.Topic{{id=string(topic[:]),formula=string(formula[:])},{id="beta"}}
+  labels:[64]gp.Label
+  labels[0].text="host prefix"
+  c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=scale}
+  testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+  testing.expect(t,ui.push_clip(&w,{100,80,400,200})==.None)
+  testing.expect(t,relations(&c,{topics=topics[:]},string(title[:]),0,1500))
+  testing.expect(t,ui.pop_clip(&w)==.None)
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  testing.expect_value(t,labels[0].text,"host prefix")
+  testing.expect_value(t,labels[2].text,"Title")
+  testing.expect_value(t,labels[3].text,"Alpha")
+  testing.expect_value(t,labels[4].text,"x+1")
+  for label in labels[1:c.count] {testing.expect_value(t,label.clip,c.bounds)}
+  title[0]='M'
+  topic[0]='O'
+  formula[0]='y'
+  testing.expect_value(t,labels[2].text,"Mitle")
+  testing.expect_value(t,labels[3].text,"Olpha")
+  testing.expect_value(t,labels[4].text,"y+1")
+ }
+}
+
+@(test)
+explain_survives_disposable_request_storage :: proc(t:^testing.T) {
+ query := [6]u8{'m','a','t','r','i','x'}
+ known_id := [11]u8{'c','o','o','r','d','i','n','a','t','e','s'}
+ known := [1]string{string(known_id[:])}
+ steps:[16]k.Step
+ steps[2] = k.Step{topic=k.Topic{id="tail", formula="tail"}, start_ms=99}
+ lesson, issue := explain(string(query[:]), known[:], steps[:])
+ if !testing.expect(t, issue.code == .None && len(lesson.steps) == 2) {return}
+ catalog := k.full_catalog()
+ testing.expect(t, &lesson.steps[0] == &steps[0] && raw_data(lesson.target) == raw_data(catalog.topics[8].id))
+ for step,i in lesson.steps {
+  original := catalog.topics[7+i]
+  testing.expect(t, raw_data(step.topic.id) == raw_data(original.id) && raw_data(step.topic.formula) == raw_data(original.formula) && raw_data(step.topic.narration) == raw_data(original.narration) && raw_data(step.topic.visual_id) == raw_data(original.visual_id) && raw_data(step.topic.aliases) == raw_data(original.aliases))
+ }
+ testing.expect(t, steps[2].topic.id == "tail" && steps[2].topic.formula == "tail" && steps[2].start_ms == 99)
+ for &ch in query {ch = 'x'}
+ for &ch in known_id {ch = 'x'}
+ testing.expect_value(t, lesson.target, "matrix")
+ testing.expect_value(t, lesson.steps[0].topic.id, "basis")
+ testing.expect_value(t, lesson.steps[1].topic.id, "matrix")
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for i in ([2]int{1,0}) {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,640,360},scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,sample(&c,lesson,lesson.steps[i].start_ms))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None && c.count>=3)
+ }
+}
+
+@(test)
+relation_large_disjoint_slot_keeps_host_frame_usable :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ topics:=[2]k.Topic{{id="a",formula="x"},{id="b",formula="y"}}
+ labels:[64]gp.Label
+ labels[0].text="host"
+ labels[63].text="tail"
+ slot:=ui.Rect{1000,1000,1.6e36,9e35}
+ c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds=slot,scale=1}
+ testing.expect(t,ui.viewport_valid(slot))
+ testing.expect(t,ui.begin_frame(&w,{0,0,32,32})==.None)
+ testing.expect(t,relations(&c,{topics=topics[:]},"Relations",1500,1500))
+ testing.expect(t,!c.failed && c.count==10)
+ testing.expect_value(t,labels[0].text,"host")
+ testing.expect_value(t,labels[63].text,"tail")
+ if testing.expect(t,c.count==10) {
+  testing.expect_value(t,labels[2].text,"Relations")
+  testing.expect_value(t,labels[3].text,"a")
+  testing.expect_value(t,labels[5].text,"b")
+  for label in labels[1:c.count] {
+   testing.expect_value(t,label.clip,slot)
+   testing.expect(t,label.baseline.x>=0 && label.baseline.x<=f64(slot.width))
+   testing.expect(t,label.baseline.y>=0 && label.baseline.y<=f64(slot.height))
+   testing.expect(t,label.size_pt>0 && label.size_pt<f64(slot.width))
+  }
+ }
+ testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ commands:=ui.window_commands(&w)
+ if testing.expect(t,len(commands)>0) {
+  last:=commands[len(commands)-1]
+  testing.expect_value(t,last.rect,ui.Rect{1,2,3,4})
+  testing.expect_value(t,last.clip.b,ui.Bounds{0,0,32,32})
+ }
+}
+
+@(test)
+relation_clip_modes_and_edge_limit :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ topics:=[2]k.Topic{{id="a"},{id="b"}}
+ edges:[12]k.Edge
+ for &edge,i in edges {
+  edge={from="a",to="b",kind=k.Relation(i%3)}
+  if i%2==1 {edge.from="b"; edge.to="a"}
+ }
+ for scale in ([2]f32{1,2}) {
+  for mode in 0..<3 {
+   labels:[64]gp.Label
+   c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=scale}
+   testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+   if mode==1 {testing.expect(t,ui.push_clip(&w,{0,0,400,200})==.None)}
+   if mode==2 {testing.expect(t,ui.push_clip(&w,{700,400,100,100})==.None)}
+   testing.expect(t,relations(&c,{topics=topics[:],edges=edges[:]},"Relations",1500,1500))
+   testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+   if mode!=0 {testing.expect(t,ui.pop_clip(&w)==.None)}
+   _,err:=ui.commit_frame(&w)
+   testing.expect(t,err==.None && c.count>2)
+   commands:=ui.window_commands(&w)
+   if mode==0 {
+    // The straight Precedes links run in both directions between the nodes.
+    // Their arrow wings must appear above the baseline near each destination.
+    left_arrow,right_arrow:=false,false
+    requires_arc,influences_arc:=false,false
+    for cmd in commands {
+     if cmd.rect.left>300 && cmd.rect.left<410 && cmd.rect.top>125 && cmd.rect.top<150 {
+      if cmd.color.r==a.GOLD.r && cmd.color.g==a.GOLD.g && cmd.color.b==a.GOLD.b {requires_arc=true}
+      if cmd.color.r==a.BLUE.r && cmd.color.g==a.BLUE.g && cmd.color.b==a.BLUE.b {influences_arc=true}
+     }
+     if cmd.color.r==a.MINT.r && cmd.color.g==a.MINT.g && cmd.color.b==a.MINT.b && cmd.rect.top<210 && cmd.rect.top>205 {
+      if cmd.rect.left>=108 && cmd.rect.left<115 {left_arrow=true}
+      if cmd.rect.left>=599 && cmd.rect.left<606 {right_arrow=true}
+     }
+    }
+    testing.expect(t,left_arrow && right_arrow && requires_arc && influences_arc)
+   }
+   if testing.expect(t,len(commands)>1) {
+    expected:=ui.Bounds{37,29,677,389}
+    parent:=ui.Bounds{0,0,900,500}
+    if mode==1 {expected={37,29,400,200}; parent={0,0,400,200}}
+    for cmd in commands[:len(commands)-1] {
+     if mode==2 {testing.expect(t,cmd.clip.empty)} else {testing.expect_value(t,cmd.clip.b,expected)}
+    }
+    if mode==2 {parent={700,400,800,500}}
+    testing.expect_value(t,commands[len(commands)-1].clip.b,parent)
+   }
+  }
+ }
+}
+
+@(test)
+all_topics_direct_and_reordered_seeks :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for query in ([9]string{"angle","function","sine","limit","derivative","integral","coordinates","basis","matrix"}) {
+  steps:[16]k.Step
+  l,e:=explain(query,nil,steps[:])
+  if !testing.expect(t,e.code==.None && len(l.steps)>0) {continue}
+  for scale in ([2]f32{1,2}) {
+   for reverse in ([2]bool{false,true}) {
+    for n in 0..<len(l.steps) {
+     i:=len(l.steps)-1-n if reverse else n
+     for offset in ([2]i64{0,l.steps[i].topic.duration_ms/2}) {
+      single:=[1]k.Step{l.steps[i]}
+      single[0].start_ms=0
+      direct:=k.Lesson{target=l.target,steps=single[:],total_ms=single[0].topic.duration_ms}
+      commands:[]ui.Command
+      saved:[]gp.Label
+      for pass in 0..<2 {
+       labels:[64]gp.Label
+       c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=scale}
+       testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+       subject:=direct
+       seek:=offset
+       if pass==1 {subject=l; seek=l.steps[i].start_ms+offset}
+       testing.expect(t,sample(&c,subject,seek))
+       _,err:=ui.commit_frame(&w)
+       testing.expect(t,err==.None && c.count>=3 && len(ui.window_commands(&w))>0)
+       // Landmarks are in authored coordinates; this slot maps them at half size.
+       // Check the moving visual itself as well as its explanatory text.
+       visual:=single[0].topic.visual_id
+       half:=offset!=0
+       px,py:f32
+       color:=a.GOLD
+       label_index:=-1
+       expected:=""
+       switch visual {
+       case "angle":
+        px,py=1090,366
+        expected="θ = 0.00 radians"
+        if half {px,py=782.72076,238.72078; expected="θ = 2.36 radians"}
+        label_index=3
+       case "limit":
+        px,py=721,549.15
+        expected="x = 0.100       x² = 0.010"
+        if half {px,py=941.5,437.5875; expected="x = 1.150       x² = 1.322"}
+        label_index=3
+       case "sine":
+        px,py=379,375
+        if half {px=91}
+        label_index=9
+        expected="y = sin θ"
+       case "derivative":
+        px,py=558.88,546.6392
+        expected="x = 0.18"
+        if half {px,py=837.52,457.2422; expected="x = 1.47"}
+        label_index=8
+       case "integral":
+        px,py=682,536.1875
+        expected="2 rectangles"
+        if half {px,py=539,547.8356; expected="17 rectangles"}
+        color={0.23,0.48,0.87,0.65}
+        label_index=8
+       case "coordinates", "basis":
+        px,py=680,500
+        color=a.INK
+        label_index=2
+        expected=single[0].topic.formula
+        if half {px,py=900,445; color=a.GOLD}
+       case "shear":
+        px,py=900,280
+        if half {px=1010}
+        color=a.BLUE
+        label_index=2
+        expected="2 e₁"
+        if half {expected="2 Sₛe₁"}
+       }
+       if label_index>=0 {
+        testing.expect_value(t,labels[label_index].text,expected)
+        x,y:=37+px/2,29+py/2
+        found:=false
+        for cmd in ui.window_commands(&w) {
+         if cmd.color==color && x>=cmd.rect.left-1 && x<=cmd.rect.left+cmd.rect.width+1 && y>=cmd.rect.top-1 && y<=cmd.rect.top+cmd.rect.height+1 {found=true}
+        }
+        testing.expect(t,found)
+       }
+       if single[0].topic.visual_id=="function" {
+        expected_text:="x = 0.000       x² = 0.000" if offset==0 else "x = 1.000       x² = 1.000"
+        testing.expect_value(t,labels[3].text,expected_text)
+        x:f32=387 if offset==0 else 492
+        y:f32=304 if offset==0 else 261.5
+        marker:=false
+        for cmd in ui.window_commands(&w) {
+         if cmd.color==a.GOLD && cmd.rect.top==y && cmd.rect.left<x && cmd.rect.left+cmd.rect.width>x {marker=true}
+        }
+        testing.expect(t,marker)
+       }
+       if pass==0 {
+        commands=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+        copy(commands,ui.window_commands(&w))
+        saved=make([]gp.Label,c.count,context.temp_allocator)
+        copy(saved,labels[:c.count])
+       } else {
+        actual:=ui.window_commands(&w)
+        if testing.expect(t,len(actual)==len(commands)) {for cmd,j in actual {testing.expect_value(t,cmd,commands[j])}}
+        if testing.expect(t,c.count==len(saved)) {for label,j in labels[:c.count] {testing.expect_value(t,label,saved[j])}}
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
+
+@(test)
+relation_edge_limit_and_label_exhaustion :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ topics:=[2]k.Topic{{id="a"},{id="b"}}
+ edges:[12]k.Edge
+ for &edge,i in edges {
+  edge={from="a",to="b",kind=k.Relation(i%3)}
+  if i%2==1 {edge.from="b"; edge.to="a"}
+ }
+ for scale in ([2]f32{1,2}) {
+  labels:[16]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=scale}
+  testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+  testing.expect(t,relations(&c,{topics=topics[:],edges=edges[:]},"limit",1500,1500))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None && c.count>0)
+  short:[1]gp.Label
+  exhausted:=a.Canvas{window=&w,labels=short[:],bounds=c.bounds,scale=scale}
+  testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+  testing.expect(t,ui.push_clip(&w,{0,0,400,200})==.None)
+  testing.expect(t,!relations(&exhausted,{topics=topics[:],edges=edges[:]},"limit",1500,1500))
+  testing.expect(t,exhausted.failed && exhausted.count==1)
+  testing.expect(t,ui.pop_clip(&w)==.None)
+  testing.expect(t,ui.pop_clip(&w)==.Clip_Underflow)
+  ui.abort_frame(&w)
+ }
+}
+
+@(test)
+foundation_clip_allocation_failure :: proc(t:^testing.T) {
+ track:mem.Tracking_Allocator
+ mem.tracking_allocator_init(&track,context.allocator)
+ defer mem.tracking_allocator_destroy(&track)
+ probe:=Lesson_Fault{backing=mem.tracking_allocator(&track)}
+ w:ui.Window
+ ui.window_init(&w,mem.Allocator{procedure=lesson_fault_alloc,data=&probe})
+ bounds:=ui.Rect{0,0,640,360}
+ testing.expect(t,ui.begin_frame(&w,bounds)==.None)
+ depth:=0
+ for depth<128 {
+  before:=probe.allocations
+  testing.expect(t,ui.push_clip(&w,bounds)==.None)
+  if probe.allocations>before {break}
+  depth+=1
+ }
+ ui.abort_frame(&w)
+ ui.window_close(&w)
+ if !testing.expect(t,depth<128) {return}
+ fault:=Lesson_Fault{backing=mem.tracking_allocator(&track)}
+ ui.window_init(&w,mem.Allocator{procedure=lesson_fault_alloc,data=&fault})
+ steps:[16]k.Step
+ lesson,issue:=explain("coordinates",nil,steps[:])
+ testing.expect(t,issue.code==.None)
+ labels:[16]gp.Label
+ labels[0].text="host"
+ labels[1].text="tail"
+ labels[15].text="far tail"
+ c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds=bounds,scale=1}
+ before_canvas:=c
+ before_labels:=labels
+ testing.expect(t,ui.begin_frame(&w,bounds)==.None)
+ for _ in 0..<depth {testing.expect(t,ui.push_clip(&w,bounds)==.None)}
+ fault.fail=true
+ fault.attempts=1
+ testing.expect(t,!sample(&c,lesson,0))
+ testing.expect(t,fault.rejected>0 && !c.failed && c.count==1)
+ testing.expect_value(t,labels[0].text,"host")
+ testing.expect_value(t,c.window,before_canvas.window)
+ testing.expect_value(t,c.bounds,before_canvas.bounds)
+ testing.expect_value(t,c.scale,before_canvas.scale)
+ testing.expect(t,raw_data(c.labels)==raw_data(before_canvas.labels) && len(c.labels)==len(before_canvas.labels))
+ for label,i in labels {testing.expect_value(t,label,before_labels[i])}
+ testing.expect(t,ui.pop_clip(&w)==.Allocation_Failed)
+ ui.abort_frame(&w)
+ ui.window_close(&w)
+ testing.expect_value(t,len(track.allocation_map),0)
+}
+
+@(test)
+relation_large_disjoint_slot_preserves_host :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ topics:=[2]k.Topic{{id="a"},{id="b"}}
+ for scale in ([2]f32{1,2}) {
+  labels:[16]gp.Label
+  labels[0].text="host"
+  c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={1000,1000,1.6e36,9e35},scale=scale}
+  testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+  testing.expect(t,relations(&c,{topics=topics[:]},"large",1500,1500))
+  testing.expect(t,!c.failed && c.count>1 && labels[0].text=="host" && labels[2].text=="large")
+  testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+ }
 }

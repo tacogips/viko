@@ -24,13 +24,13 @@ explain :: proc(text:string, known:[]string, output:[]k.Step) -> (k.Lesson,k.Iss
 // The caller retains both the lesson storage and the canvas label buffer.
 sample :: proc(c:^a.Canvas, lesson:k.Lesson, ms:i64) -> bool {
 	step,local,ok:=k.cue_at(lesson,ms)
-	if !ok || c==nil || c.window==nil || c.bounds.width<=0 || c.bounds.height<=0 {return false}
+	if !ok || !a.valid_canvas(c) {return false}
 	topic:=step.topic
 	if v,found:=a.resolve(topic.visual_id);found {
 		return a.sample(c,v,u64(local),u64(topic.duration_ms))
 	}
+	if topic.visual_id != "coordinates" && topic.visual_id != "basis" && topic.visual_id != "angle" && topic.visual_id != "function" && topic.visual_id != "limit" {return false}
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
-	defer ui.pop_clip(c.window)
 	t:=f64(local)/f64(topic.duration_ms)
 	a.rect(c,0,0,1280,720,a.BG)
 	a.label(c,68,54,17,"V I K O     /     F O U N D A T I O N S",a.MINT)
@@ -96,7 +96,7 @@ sample :: proc(c:^a.Canvas, lesson:k.Lesson, ms:i64) -> bool {
 	}
 	a.rect(c,68,681,1144,3,a.GRID)
 	a.rect(c,68,681,1144*t,3,a.MINT)
-	return !c.failed
+	return ui.pop_clip(c.window) == .None && !c.failed
 }
 
 @(private)

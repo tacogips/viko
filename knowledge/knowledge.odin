@@ -119,7 +119,11 @@ traverse :: proc(c: Catalog, target: string, known: []string, out: []Step) -> (L
 cue_at :: proc(l: Lesson, time_ms: i64) -> (Step,i64,bool) {
  if time_ms<0 || time_ms>=l.total_ms || len(l.steps)==0 {return {},0,false}
  lo:=0; hi:=len(l.steps); for lo+1<hi {mid:=(lo+hi)/2; if l.steps[mid].start_ms<=time_ms {lo=mid} else {hi=mid}}
- return l.steps[lo],time_ms-l.steps[lo].start_ms,true
+ step:=l.steps[lo]
+ if step.start_ms<0 || step.start_ms>time_ms || step.topic.duration_ms<=0 {return {},0,false}
+ local:=time_ms-step.start_ms
+ if local>=step.topic.duration_ms {return {},0,false}
+ return step,local,true
 }
 @(private)
 angles := [?]string{"角度"}
