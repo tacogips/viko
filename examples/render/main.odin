@@ -6,10 +6,12 @@ import "core:strconv"
 import gp "gekko:scene_paint"
 import ui "gekko:ui"
 import a "../../animation"
+import k "../../knowledge"
+import lesson "../../lesson"
 
 main :: proc() {
 	if !run() {
-		fmt.eprintln("viko <sine|derivative|integral|all> <frames per scene> > raw.bgra")
+		fmt.eprintln("viko <sine|derivative|integral|history|all|lesson request> <frames per scene> > raw.bgra")
 		os.exit(1)
 	}
 }
@@ -19,7 +21,15 @@ run :: proc() -> bool {
 	n,parsed := strconv.parse_int(os.args[2])
 	v,found := a.resolve(os.args[1])
 	all := os.args[1]=="all"
-	if !parsed || n<2 || n>36000 || !found && !all {return false}
+	if !parsed || n<2 || n>36000 {return false}
+	storage:[16]k.Step
+	plan:k.Lesson
+	history:=os.args[1]=="history"
+	if !found && !all && !history {
+		program,issue:=lesson.explain(os.args[1],nil,storage[:])
+		if issue.code!=.None || program.total_ms<=0 {return false}
+		plan=program
+	}
 	w:ui.Window
 	ui.window_init(&w)
 	defer ui.window_close(&w)
@@ -34,7 +44,15 @@ run :: proc() -> bool {
 			labels:[64]gp.Label
 			c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
 			if ui.begin_frame(&w,c.bounds)!=.None {return false}
-			if !a.sample(&c,visual,u64(i),u64(n-1)) {ui.abort_frame(&w);return false}
+			rendered:bool
+			if history {
+				rendered=history_frame(&c,u64(i),u64(n-1))
+			} else if plan.total_ms>0 {
+				rendered=lesson.sample(&c,plan,i64(i)*(plan.total_ms-1)/i64(n-1))
+			} else {
+				rendered=a.sample(&c,visual,u64(i),u64(n-1))
+			}
+			if !rendered {ui.abort_frame(&w);return false}
 			_,e:=ui.commit_frame(&w)
 			if e!=.None {return false}
 			gen+=1

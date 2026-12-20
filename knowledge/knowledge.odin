@@ -1,0 +1,88 @@
+package knowledge
+
+import "core:strings"
+
+Relation :: enum { Requires, Precedes, Influences }
+Code :: enum { None, LimitExceeded, InvalidTopic, DuplicateID, AmbiguousKey, InvalidEdge, MissingTopic, UnknownText, Cycle, DurationOverflow, OutputTooSmall }
+Topic :: struct { id: string, aliases: []string, narration, formula, visual_id: string, duration_ms: i64 }
+Edge :: struct { from, to: string, kind: Relation }
+Catalog :: struct { topics: []Topic, edges: []Edge }
+Step :: struct { topic: Topic, start_ms: i64 }
+Lesson :: struct { target: string, steps: []Step, total_ms: i64 }
+Issue :: struct { code: Code, id, related: string, edge_index: int }
+issue :: proc(c: Code, id: string = "", related: string = "", edge: int = -1) -> Issue { return {c,id,related,edge} }
+trim :: proc(s: string) -> string { return strings.trim_space(s) }
+normalized_equal :: proc(aa,bb: string) -> bool {
+ a:=trim(aa); b:=trim(bb)
+ if len(a)!=len(b) {return false}
+ for i in 0..<len(a) { x:=a[i]; y:=b[i]; if x >= 'A' && x <= 'Z' {x+=32}; if y >= 'A' && y <= 'Z' {y+=32}; if x!=y {return false} }
+ return true
+}
+index :: proc(c: Catalog, id: string) -> int { for t,i in c.topics {if t.id==id {return i}}; return -1 }
+key :: proc(t: Topic, i: int) -> string { if i==0 {return t.id}; return t.aliases[i-1] }
+validate :: proc(c: Catalog) -> Issue {
+ if len(c.topics)>256 || len(c.edges)>1024 {return issue(.LimitExceeded)}
+ for t in c.topics { if len(t.aliases)>16 || len(t.id)>256 {return issue(.LimitExceeded,t.id)}; for a in t.aliases {if len(a)>256 {return issue(.LimitExceeded,t.id)}} }
+ for t in c.topics {
+  if len(t.id)==0 || trim(t.id)!=t.id || len(trim(t.narration))==0 || len(trim(t.visual_id))==0 || t.duration_ms<=0 {return issue(.InvalidTopic,t.id)}
+  for ch in t.id {if ch >= 'A' && ch <= 'Z' {return issue(.InvalidTopic,t.id)}}
+  for a in t.aliases {if len(trim(a))==0 {return issue(.InvalidTopic,t.id)}}
+ }
+ for t,i in c.topics {for j in 0..<i {if t.id==c.topics[j].id {return issue(.DuplicateID,t.id)}}}
+ for t,i in c.topics {for j in 0..<i {other:=c.topics[j]; for a in 0..=len(t.aliases) {for b in 0..=len(other.aliases) {if normalized_equal(key(t,a),key(other,b)) {return issue(.AmbiguousKey,t.id,other.id)}}}}}
+ for e,i in c.edges {
+  if int(e.kind)<0 || int(e.kind)>2 || len(trim(e.from))==0 || len(trim(e.to))==0 {return issue(.InvalidEdge,e.from,e.to,i)}
+  if index(c,e.from)<0 || (e.kind != .Requires && index(c,e.to)<0) {return issue(.MissingTopic,e.from,e.to,i)}
+ }
+ return issue(.None)
+}
+lookup :: proc(c: Catalog, text: string) -> (string, Issue) {
+ if len(text)>256 {return "",issue(.LimitExceeded)}
+ err:=validate(c); if err.code != .None {return "",err}
+ if len(trim(text))>0 {for t in c.topics {for i in 0..=len(t.aliases) {if normalized_equal(text,key(t,i)) {return t.id,issue(.None)}}}}
+ return "",issue(.UnknownText,text)
+}
+plan :: proc(c: Catalog, target: string, known: []string, out: []Step) -> (Lesson, Issue) {
+ if len(known)>256 {return {},issue(.LimitExceeded)}
+ err:=validate(c); if err.code != .None {return {},err}
+ root:=index(c,target); if root<0 {return {},issue(.MissingTopic,target)}
+ marks: [256]u8
+ for k in known {i:=index(c,k); if i<0 {return {},issue(.MissingTopic,k)}; marks[i]=2}
+ nodes: [256]int; next: [256]int; order: [256]int; depth:=0; count:=0; total:i64=0
+ if marks[root]==0 {nodes[0]=root; marks[root]=1; depth=1}
+ for depth>0 {
+  pos:=depth-1; n:=nodes[pos]; found:=false
+  for next[pos]<len(c.edges) {
+   ei:=next[pos]; next[pos]+=1; e:=c.edges[ei]
+   if e.kind != .Requires || e.from != c.topics[n].id {continue}
+   child:=index(c,e.to); if child<0 {return {},issue(.MissingTopic,e.from,e.to,ei)}
+   if marks[child]==1 {return {},issue(.Cycle,e.from,e.to,ei)}
+   if marks[child]==0 {nodes[depth]=child; next[depth]=0; marks[child]=1; depth+=1; found=true; break}
+  }
+  if found {continue}
+  duration:=c.topics[n].duration_ms
+  if total > 9223372036854775807-duration {return {},issue(.DurationOverflow,c.topics[n].id)}
+  total+=duration; order[count]=n; count+=1; marks[n]=2; depth-=1
+ }
+ if len(out)<count {return {},issue(.OutputTooSmall)}
+ start:i64=0; for i in 0..<count {t:=c.topics[order[i]]; out[i]=Step{t,start}; start+=t.duration_ms}
+ return {c.topics[root].id,out[:count],total},issue(.None)
+}
+compile :: proc(c: Catalog, text: string, known: []string, out: []Step) -> (Lesson, Issue) { id,err:=lookup(c,text); if err.code != .None {return {},err}; return plan(c,id,known,out) }
+cue_at :: proc(l: Lesson, time_ms: i64) -> (Step,i64,bool) {
+ if time_ms<0 || time_ms>=l.total_ms || len(l.steps)==0 {return {},0,false}
+ lo:=0; hi:=len(l.steps); for lo+1<hi {mid:=(lo+hi)/2; if l.steps[mid].start_ms<=time_ms {lo=mid} else {hi=mid}}
+ return l.steps[lo],time_ms-l.steps[lo].start_ms,true
+}
+angles := [?]string{"角度"}; functions := [?]string{"関数"}; sines := [?]string{"正弦","sin"}; limits := [?]string{"極限"}; derivatives := [?]string{"微分"}; integrals := [?]string{"積分"}
+topics := [?]Topic{
+ {"angle",angles[:],"Measure a turn in radians.","θ = s/r","angle",1000},
+ {"function",functions[:],"Map each input to one output.","y = f(x)","function",1000},
+ {"sine",sines[:],"Read the vertical coordinate on the unit circle.","y = sin θ","sine",2000},
+ {"limit",limits[:],"Follow the output as the input approaches a point.","limₓ→ₐ f(x)","limit",1500},
+ {"derivative",derivatives[:],"Take the limit of secant slopes.","limₕ→₀ (f(x+h)−f(x))/h","derivative",2500},
+ {"integral",integrals[:],"Refine a sum of signed areas.","∫ₐᵇ f(x) dx","integral",2500},
+}
+edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires}}
+math_catalog :: proc() -> Catalog {return {topics[:],edges[:]}}
+demo :: proc(text: string) -> (string,bool) { storage: [6]Step; l,e:=compile(math_catalog(),text,nil,storage[:]); if e.code==.None && (l.target=="sine" || l.target=="derivative" || l.target=="integral") {return l.target,true}; return "",false }
