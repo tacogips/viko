@@ -138,6 +138,8 @@ derivatives := [?]string{"微分"}
 @(private)
 integrals := [?]string{"積分"}
 @(private)
+taylors := [?]string{"Taylor series","テイラー展開","マクローリン展開","sine polynomial"}
+@(private)
 matrix_aliases := [?]string{"行列"}
 @(private)
 pythagoras_aliases := [?]string{"Pythagorean theorem","三平方の定理","ピタゴラスの定理"}
@@ -149,13 +151,14 @@ topics := [?]Topic{
  {"limit",limits[:],"Follow the output as the input approaches a point.","limₓ→ₐ f(x)","limit",1500},
  {"derivative",derivatives[:],"Take the limit of secant slopes.","limₕ→₀ (f(x+h)−f(x))/h","derivative",2500},
  {"integral",integrals[:],"Refine a sum of signed areas.","∫ₐᵇ f(x) dx","integral",2500},
+ {"taylor",taylors[:],"Approximate sine with odd powers.","sin x ≈ x − x³/6 + x⁵/120 − x⁷/5040","taylor",12000},
  {"coordinates",nil,"Locate a vector by its coordinates.","v = (2,2)","coordinates",2000},
  {"basis",nil,"Build a vector from basis directions.","v = 2e₁ + 2e₂","basis",2000},
  {"matrix",matrix_aliases[:],"Transform the basis directions.","Av = 2Ae₁ + 2Ae₂","shear",8000},
  {"pythagoras",pythagoras_aliases[:],"Prove the theorem by area.","a² + b² = c²","pythagoras",12000},
 }
 @(private)
-edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires},{"matrix","basis",.Requires},{"matrix","coordinates",.Requires},{"basis","coordinates",.Requires},{"pythagoras","angle",.Requires}}
-math_catalog :: proc() -> Catalog {return {topics[:6],edges[:5]}}
+edges := [?]Edge{{"sine","angle",.Requires},{"sine","function",.Requires},{"limit","function",.Requires},{"derivative","limit",.Requires},{"integral","limit",.Requires},{"taylor","sine",.Requires},{"taylor","derivative",.Requires},{"matrix","basis",.Requires},{"matrix","coordinates",.Requires},{"basis","coordinates",.Requires},{"pythagoras","angle",.Requires}}
+math_catalog :: proc() -> Catalog {return {topics[:7],edges[:7]}}
 full_catalog :: proc() -> Catalog {return {topics[:],edges[:]}}
-demo :: proc(text: string) -> (string,bool) { storage: [6]Step; l,e:=compile(math_catalog(),text,nil,storage[:]); if e.code==.None && (l.target=="sine" || l.target=="derivative" || l.target=="integral") {return l.steps[len(l.steps)-1].topic.visual_id,true}; return "",false }
+demo :: proc(text: string) -> (string,bool) { storage: [7]Step; l,e:=compile(math_catalog(),text,nil,storage[:]); if e.code==.None && (l.target=="sine" || l.target=="derivative" || l.target=="integral") {return l.steps[len(l.steps)-1].topic.visual_id,true}; return "",false }

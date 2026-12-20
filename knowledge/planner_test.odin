@@ -130,12 +130,12 @@ planner_storage_and_diagnostics :: proc(t: ^testing.T) {
 @(test)
 complete_catalog_paths :: proc(t: ^testing.T) {
  c := full_catalog()
- ids := [?]string{"angle","function","sine","limit","derivative","integral","coordinates","basis","matrix"}
- aliases := [?]string{"角度","関数","正弦","極限","微分","積分","coordinates","basis","行列"}
- orders := [?][3]string{{"angle","",""},{"function","",""},{"angle","function","sine"},{"function","limit",""},{"function","limit","derivative"},{"function","limit","integral"},{"coordinates","",""},{"coordinates","basis",""},{"coordinates","basis","matrix"}}
- counts := [?]int{1,1,3,2,3,3,1,2,3}
- durations := [?]i64{1000,1000,2000,1500,2500,2500,2000,2000,8000}
- visuals := [?]string{"angle","function","sine","limit","derivative","integral","coordinates","basis","shear"}
+ ids := [?]string{"angle","function","sine","limit","derivative","integral","taylor","coordinates","basis","matrix"}
+ aliases := [?]string{"角度","関数","正弦","極限","微分","積分","Taylor series","coordinates","basis","行列"}
+ orders := [?][6]string{{"angle","","","","",""},{"function","","","","",""},{"angle","function","sine","","",""},{"function","limit","","","",""},{"function","limit","derivative","","",""},{"function","limit","integral","","",""},{"angle","function","sine","limit","derivative","taylor"},{"coordinates","","","","",""},{"coordinates","basis","","","",""},{"coordinates","basis","matrix","","",""}}
+ counts := [?]int{1,1,3,2,3,3,6,1,2,3}
+ durations := [?]i64{1000,1000,2000,1500,2500,2500,12000,2000,2000,8000}
+ visuals := [?]string{"angle","function","sine","limit","derivative","integral","taylor","coordinates","basis","shear"}
  for id,i in ids {
   for query in ([2]string{id,aliases[i]}) {
    out: [10]Step; for &slot in out {slot = Step{topic=Topic{id="sentinel", narration="sentinel", formula="sentinel", visual_id="sentinel", duration_ms=77}, start_ms=77}}
@@ -187,7 +187,7 @@ endpoint_diagnostic_details :: proc(t: ^testing.T) {
 
 @(test)
 math_catalog_paths_match_full_catalog :: proc(t: ^testing.T) {
- for id in ([6]string{"angle", "function", "sine", "limit", "derivative", "integral"}) {
+ for id in ([7]string{"angle", "function", "sine", "limit", "derivative", "integral", "taylor"}) {
   a, b: [6]Step
   x, ex := compile(math_catalog(), id, nil, a[:])
   y, ey := compile(full_catalog(), id, nil, b[:])
@@ -209,12 +209,12 @@ compile_disposable_inputs :: proc(t: ^testing.T) {
  c := full_catalog()
  l,e := compile(c,string(query[:]),known[:],out[:])
  if !testing.expect(t,e.code == .None && len(l.steps) == 2) {return}
- testing.expect(t,&l.steps[0] == &out[0] && raw_data(l.target) == raw_data(c.topics[8].id))
+ testing.expect(t,&l.steps[0] == &out[0] && raw_data(l.target) == raw_data(c.topics[9].id))
  for &ch in query {ch='x'}
  for &ch in known_bytes {ch='x'}
  testing.expect(t,l.target == "matrix" && out[2].topic.id == "tail" && out[2].topic.formula == "tail" && out[2].start_ms == 99)
  step,offset,ok := cue_at(l,2000)
- testing.expect(t,ok && step.topic.id == "matrix" && offset == 0 && raw_data(step.topic.formula) == raw_data(c.topics[8].formula))
+ testing.expect(t,ok && step.topic.id == "matrix" && offset == 0 && raw_data(step.topic.formula) == raw_data(c.topics[9].formula))
 }
 
 @(test)
@@ -244,4 +244,25 @@ planner_failure_preserves_complete_storage :: proc(t: ^testing.T) {
  l,e = plan(c,"root",nil,out[:1])
  testing.expect(t,e.code == .OutputTooSmall && e.id == "" && e.related == "" && e.edge_index == -1 && l.target == "" && len(l.steps) == 0 && l.total_ms == 0)
  for s in out {testing.expect(t,s.topic.id == sentinel.topic.id && raw_data(s.topic.aliases) == raw_data(sentinel.topic.aliases) && len(s.topic.aliases) == 1 && s.topic.aliases[0] == "kept" && s.topic.narration == sentinel.topic.narration && s.topic.formula == sentinel.topic.formula && s.topic.visual_id == sentinel.topic.visual_id && s.topic.duration_ms == sentinel.topic.duration_ms && s.start_ms == sentinel.start_ms)}
+}
+
+@(test)
+taylor_catalog_plans :: proc(t:^testing.T) {
+ for c in ([2]Catalog{math_catalog(),full_catalog()}) {
+  for query in ([5]string{"taylor","Taylor series","テイラー展開","マクローリン展開","sine polynomial"}) {
+   id,e:=lookup(c,query)
+   testing.expect(t,e.code==.None && id=="taylor")
+  }
+  known_cases := [?][2]string{{"",""},{"sine",""},{"derivative",""},{"sine","derivative"},{"taylor",""}}
+  expected := [?][6]string{{"angle","function","sine","limit","derivative","taylor"},{"function","limit","derivative","taylor","",""},{"angle","function","sine","taylor","",""},{"taylor","","","","",""},{}}
+  counts := [?]int{6,4,4,1,0}
+  for &known,i in known_cases {
+   n:=0
+   for id in known {if id!="" {n+=1}}
+   out:[7]Step
+   l,e:=compile(c,"taylor",known[:n],out[:])
+   if !testing.expect(t,e.code==.None && len(l.steps)==counts[i]) {continue}
+   for step,j in l.steps {testing.expect(t,step.topic.id==expected[i][j])}
+  }
+ }
 }

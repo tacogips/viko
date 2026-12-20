@@ -107,6 +107,61 @@ for prompt in ("Explain matrix", "行列を説明して"):
     landmark(matrix, 1111, 284, gold, f"{prompt} matrix gold head wing", radius=0, tolerance=30)
     blue_wings(matrix, 1120, f"{prompt} matrix blue head")
 
+# Direct Taylor and the public request must each emit exactly five opaque frames.
+# The request spans its prerequisites as well as the Taylor cue.
+taylor_raw = subprocess.check_output([renderer, "taylor", "5"])
+request_raw = subprocess.check_output([renderer, "Explain Taylor series", "5"])
+for name, capture in (("Taylor", taylor_raw), ("Taylor request", request_raw)):
+    if len(capture) != 5 * size:
+        raise SystemExit(f"Wrong byte count for {name}: {len(capture)}")
+    if capture[3::4] != b"\xff" * (5 * size // 4):
+        raise SystemExit(f"Transparent frame for {name}")
+    if len({capture[i * size:(i + 1) * size] for i in range(5)}) != 5:
+        raise SystemExit(f"Missing frame progression for {name}")
+
+taylor_frames = [taylor_raw[i * size:(i + 1) * size] for i in range(5)]
+# The legend supplies independent, stable ink for both curve keys and the
+# signed error key; the plotted sine is checked away from the probe.
+for i, frame in enumerate(taylor_frames):
+    landmark(frame, 900, 220, blue, f"Taylor sine key {i}")
+    landmark(frame, 883, 252, mint, f"Taylor polynomial key {i}")
+    landmark(frame, 900, 316, gold, f"Taylor error key {i}")
+    x = -1.0
+    landmark(frame, 450 + x * 740 / 3.5, 385 - math.sin(x) * 430 / 3.6,
+             blue, f"Taylor sine curve {i}", radius=5)
+    # Check the curve itself, well away from its legend swatch. Pick the
+    # midpoint of a painted dash and independently evaluate the polynomial.
+    x = -math.pi / 2 + math.pi * 11.5 / 240
+    degree = (1, 3, 5, 7, 7)[i]
+    polynomial = sum((-1) ** n * x ** (2*n + 1) / math.factorial(2*n + 1)
+                     for n in range((degree + 1) // 2))
+    landmark(frame, 450 + x * 740 / 3.5, 385 - polynomial * 430 / 3.6,
+             mint, f"Taylor polynomial curve {i}", radius=3, tolerance=45)
+# The signed square-root bars change side and contract at each stage.
+for i, x in enumerate((950, 1070, 1034, 1041)):
+    landmark(taylor_frames[i], x, 630, gold, f"Taylor signed error bar {i}", radius=1, tolerance=35)
+
+# At each quarter boundary the contribution starts at -pi/2. Check the
+# independently calculated midpoint of the signed vertical term, rather than
+# the legend or the endpoints (which can coincide with the curves).
+for i, degree in enumerate((1, 3, 5, 7)):
+    x = -math.pi / 2
+    previous = sum((-1)**n * x**(2*n+1) / math.factorial(2*n+1)
+                   for n in range((degree-1)//2))
+    term = (-1)**((degree-1)//2) * x**degree / math.factorial(degree)
+    landmark(taylor_frames[i], 450+x*740/3.5,
+             385-(previous+term/2)*430/3.6, (133, 92, 255),
+             f"Taylor signed contribution {degree}", radius=2, tolerance=45)
+
+# The actual gap is long enough to resolve for the first two truncations.
+for i, degree in enumerate((1, 3)):
+    x = 1.5
+    polynomial = sum((-1)**n*x**(2*n+1)/math.factorial(2*n+1)
+                     for n in range((degree+1)//2))
+    landmark(taylor_frames[i], 450+x*740/3.5,
+             385-(polynomial+math.sin(x))/2*430/3.6, gold,
+             f"Taylor anchor gap {degree}", radius=2, tolerance=45)
+
 all_raw = subprocess.check_output([renderer, "all", "5"])
 if len(all_raw) != 3 * 5 * size:
     raise SystemExit("Wrong byte count for all scenes")
@@ -283,3 +338,187 @@ for scale in (1, 2):
                 exact(frame, x+dx, y, expected, "center diagonal")
 if offset != len(raw):
     raise SystemExit("Unexpected embedded capture bytes")
+
+# Exercise the public Taylor request in the same offset host, at both backing
+# scales. Compare the clipped capture pixel-for-pixel with the full parent.
+raw = subprocess.check_output([renderer, "taylor-embedded", "2"])
+offset = 0
+ages = (0, 1000, 1500, 3000, 6000, 8250, 9000, 11999, 1000, 11999)
+age_index = {age: ages.index(age) for age in set(ages)}
+for scale in (1, 2):
+    w, h = 900 * scale, 500 * scale
+    frame_size = w * h * 4
+    parents = []
+    for parent in range(2):
+        frames = []
+        for phase in range(len(ages)):
+            pair = []
+            for suppressed in range(2):
+                frame = raw[offset:offset + frame_size]
+                if len(frame) != frame_size:
+                    raise SystemExit("Truncated Taylor embedded capture")
+                offset += frame_size
+                pair.append(frame)
+            frames.append(pair)
+            if parent == 0 and ages[phase] in (0, 3000, 6000, 9000):
+                refs = []
+                for _ in range(3):
+                    ref = raw[offset:offset + frame_size]
+                    if len(ref) != frame_size:
+                        raise SystemExit("Truncated Taylor label reference")
+                    offset += frame_size
+                    refs.append(ref)
+                def label_pixels(frame):
+                    return b"".join(frame[4*(y*w+475*scale):4*(y*w+555*scale)]
+                                    for y in range(320*scale, 338*scale))
+                actual = label_pixels(pair[0])
+                expected, wrong_sign, wrong_digit = map(label_pixels, refs)
+                if actual != expected or actual == wrong_sign or actual == wrong_digit:
+                    raise SystemExit(f"Incorrect Taylor discrepancy raster at age {ages[phase]}, {scale}x")
+        parents.append(frames)
+    if parents[0][age_index[11999]][0] != parents[0][-1][0]:
+        raise SystemExit(f"Taylor backward seek changed frame at {scale}x")
+    for phase in range(len(ages)):
+        full, clipped = parents[0][phase][0], parents[1][phase][0]
+        full_without_title = parents[0][phase][1]
+        clipped_without_title = parents[1][phase][1]
+        title_inside = title_outside = 0
+        for y in range(h):
+            start = 4 * (y*w + 100*scale)
+            end = 4 * (y*w + w)
+            if full[start:end] != clipped[start:end]:
+                raise SystemExit(f"Taylor content changed inside parent clip at {scale}x")
+            for x in range(w):
+                p = 4 * (y*w+x)
+                full_ink = full[p:p+4] != full_without_title[p:p+4]
+                clipped_ink = clipped[p:p+4] != clipped_without_title[p:p+4]
+                if x < 100*scale:
+                    title_outside += full_ink
+                    if clipped_ink:
+                        raise SystemExit(f"Taylor title escaped parent clip at {scale}x")
+                else:
+                    title_inside += clipped_ink
+                    if full_ink != clipped_ink:
+                        raise SystemExit(f"Taylor title changed inside parent clip at {scale}x")
+        if not title_inside or not title_outside:
+            raise SystemExit(f"Taylor title does not cross parent clip at {scale}x")
+        marker = 4 * ((110*scale)*w + 730*scale)
+        if any(abs(full[marker+i] - gold[i]) > 3 for i in range(3)):
+            raise SystemExit(f"Taylor damaged host marker at {scale}x")
+    # The slot is a half-scale projection of the 1280 by 720 design.
+    # Independently calculate both endpoints of the degree-one sweep.
+    def rose_at(frame, x, y, name):
+        px, py = round(x*scale), round(y*scale)
+        for yy in range(max(0, py-2*scale), min(h, py+2*scale+1)):
+            for xx in range(max(0, px-2*scale), min(w, px+2*scale+1)):
+                pos = 4*(yy*w+xx)
+                if all(abs(frame[pos+j]-v) < 55 for j, v in enumerate((133, 92, 255))):
+                    return
+        raise SystemExit(f"Missing moving probe {name} at {scale}x ({x:.1f},{y:.1f})")
+    probe_positions = []
+    for age in (0, 1000, 1500):
+        probe_x = -math.pi/2 + (1.35+math.pi/2)*min(1, age/2400)
+        x = 37 + (450+probe_x*740/3.5)/2
+        base = 29 + 385/2
+        tip = 29 + (385-probe_x*430/3.6)/2
+        frame = parents[0][age_index[age]][0]
+        rose_at(frame, x, base, f"base at {age}")
+        rose_at(frame, x, tip, f"tip at {age}")
+        probe_positions.append(x)
+    if not probe_positions[0] < probe_positions[1] < probe_positions[2]:
+        raise SystemExit("Taylor probe did not move")
+    # Project independent curve and gap samples into the embedded surface.
+    # These points are separated from both the moving probe and the legend.
+    def embedded_landmark(frame, x, y, color, name, radius=3):
+        px, py = round(x * scale), round(y * scale)
+        for yy in range(max(0, py-radius*scale), min(h, py+radius*scale+1)):
+            for xx in range(max(0, px-radius*scale), min(w, px+radius*scale+1)):
+                pos = 4*(yy*w+xx)
+                if all(abs(frame[pos+j]-color[j]) <= 45 for j in range(3)):
+                    return
+        raise SystemExit(f"Missing embedded {name} at {scale}x")
+    def project(x, y):
+        return 37+(450+x*740/3.5)/2, 29+(385-y*430/3.6)/2
+    for age, degree in ((0, 1), (3000, 3), (6000, 5), (9000, 7)):
+        frame = parents[0][age_index[age]][0]
+        x = -1.0
+        embedded_landmark(frame, *project(x, math.sin(x)), blue, f"sine {degree}")
+        x = -math.pi/2 + math.pi*11.5/240
+        poly = sum((-1)**n*x**(2*n+1)/math.factorial(2*n+1)
+                   for n in range((degree+1)//2))
+        embedded_landmark(frame, *project(x, poly), mint, f"polynomial {degree}")
+        if degree <= 3:
+            x = 1.5
+            poly = sum((-1)**n*x**(2*n+1)/math.factorial(2*n+1)
+                       for n in range((degree+1)//2))
+            embedded_landmark(frame, *project(x, (poly+math.sin(x))/2), gold,
+                              f"anchor gap {degree}", radius=2)
+    # Stage text and the plotted construction must both change across seeks.
+    def region(frame, x0, y0, x1, y1):
+        return b"".join(frame[4*(y*w+x0*scale):4*(y*w+x1*scale)]
+                        for y in range(y0*scale, y1*scale))
+    # Check each label independently: a changing degree or polynomial cannot
+    # substitute for the signed discrepancy, including its trailing digits.
+    for name, box in (("degree", (475, 201, 555, 217)),
+                      ("polynomial", (485, 235, 590, 287)),
+                      ("signed discrepancy", (475, 320, 555, 338)),
+                      ("discrepancy trailing digits", (515, 320, 555, 338))):
+        if len({region(parents[0][i][0], *box) for i in (age_index[0], age_index[3000], age_index[8250], age_index[11999])}) < 4:
+            raise SystemExit(f"Taylor {name} missing or unchanged at {scale}x")
+    for box in ((470, 205, 650, 340), (100, 110, 440, 320)):
+        if len({region(parents[0][i][0], *box) for i in (age_index[0], age_index[3000], age_index[8250], age_index[11999])}) < 4:
+            raise SystemExit(f"Taylor stage did not change region {box} at {scale}x")
+if offset != len(raw):
+    raise SystemExit("Unexpected Taylor embedded capture bytes")
+
+# Native foundation headings, including the Taylor cue, in the offset host.
+# The fourth capture suppresses only the heading, isolating its rasterized ink.
+proc = subprocess.Popen([renderer, "taylor-foundations", "2"], stdout=subprocess.PIPE)
+try:
+    def read_frame(count):
+        chunks = []
+        while count:
+            chunk = proc.stdout.read(count)
+            if not chunk:
+                raise RuntimeError("Truncated taylor-foundations capture")
+            chunks.append(chunk)
+            count -= len(chunk)
+        return b"".join(chunks)
+
+    for scale in (1, 2):
+        w, h = 900 * scale, 500 * scale
+        frame_size = w * h * 4
+        cut = 100 * scale * 4
+        for concept in ("angle", "function", "limit", "taylor"):
+            full, clipped, host_only, no_heading = (read_frame(frame_size) for _ in range(4))
+            left_ink = right_ink = False
+            for y in range(h):
+                start, end = y * w * 4, (y + 1) * w * 4
+                split = start + cut
+                if clipped[start:split] != host_only[start:split]:
+                    raise RuntimeError(f"{concept} changed exterior at {scale}x row {y}")
+                if clipped[split:end] != full[split:end]:
+                    raise RuntimeError(f"{concept} changed interior at {scale}x row {y}")
+                if full[start:split] != no_heading[start:split]:
+                    left_ink = True
+                if full[split:end] != no_heading[split:end]:
+                    right_ink = True
+            if not left_ink or not right_ink:
+                raise RuntimeError(f"{concept} heading does not cross clip at {scale}x")
+            # Both host elements lie outside the lesson slot; compare complete regions.
+            for x0, y0, x1, y1 in ((700, 15, 850, 45), (710, 90, 830, 210)):
+                for y in range(y0 * scale, y1 * scale):
+                    start = 4 * (y * w + x0 * scale)
+                    end = 4 * (y * w + x1 * scale)
+                    if full[start:end] != host_only[start:end] or clipped[start:end] != host_only[start:end]:
+                        raise RuntimeError(f"{concept} changed host prefix or marker at {scale}x")
+    if proc.stdout.read(1):
+        raise RuntimeError("Unexpected taylor-foundations capture bytes")
+    status = proc.wait()
+    if status:
+        raise RuntimeError(f"taylor-foundations exited with status {status}")
+finally:
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait()
+    proc.stdout.close()

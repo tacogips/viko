@@ -30,7 +30,10 @@ sample :: proc(c:^a.Canvas, lesson:k.Lesson, ms:i64) -> bool {
 		return a.sample(c,v,u64(local),u64(topic.duration_ms))
 	}
 	if topic.visual_id != "coordinates" && topic.visual_id != "basis" && topic.visual_id != "angle" && topic.visual_id != "function" && topic.visual_id != "limit" {return false}
+	entry_count := c.count
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
+	clips := c.window.buffers[1-c.window.committed].clips
+	label_clip,_ := ui.raster_bounds(c.bounds,clips[len(clips)-1])
 	t:=f64(local)/f64(topic.duration_ms)
 	a.rect(c,0,0,1280,720,a.BG)
 	a.label(c,68,54,17,"V I K O     /     F O U N D A T I O N S",a.MINT)
@@ -92,11 +95,13 @@ sample :: proc(c:^a.Canvas, lesson:k.Lesson, ms:i64) -> bool {
 		a.line(c,p,{700,p.y},a.MINT,3)
 		a.dot(c,p,7,a.GOLD)
 		a.label(c,68,411,24,fmt.tprintf("x = %.3f       x² = %.3f",x,x*x),a.INK)
-	case: return false
+	case: c.failed = true
 	}
 	a.rect(c,68,681,1144,3,a.GRID)
 	a.rect(c,68,681,1144*t,3,a.MINT)
-	return ui.pop_clip(c.window) == .None && !c.failed
+	clip_error := ui.pop_clip(c.window)
+	for i in entry_count..<c.count {c.labels[i].clip = label_clip}
+	return clip_error == .None && !c.failed
 }
 
 @(private)

@@ -307,7 +307,7 @@ relation_rejects_bad_diagrams :: proc(t:^testing.T) {
 	labels[0].text="host"
  labels[1].text="sentinel"
  c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=2}
-	topics:=[7]k.Topic{{id="a"},{id="b"},{id="c"},{id="d"},{id="e"},{id="f"},{id="g"}}
+	topics:=[8]k.Topic{{id="a"},{id="b"},{id="c"},{id="d"},{id="e"},{id="f"},{id="g"},{id="h"}}
 	edges:[13]k.Edge
 	for &edge in edges {edge={from="a",to="b",kind=.Requires}}
 	testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
@@ -1023,5 +1023,161 @@ pythagoras_embedded_clip_and_abort_frame :: proc(t:^testing.T) {
   ui.abort_frame(&w)
   actual:=ui.window_commands(&w)
   if testing.expect(t,len(actual)==len(previous)) {for cmd,i in actual {testing.expect_value(t,cmd,previous[i])}}
+ }
+}
+
+@(test)
+taylor_explain_requests :: proc(t:^testing.T) {
+ for query in ([6]string{"Taylor series","テイラー展開","マクローリン展開","sine polynomial","Explain Taylor series","テイラー展開を説明して"}) {
+  out:[7]k.Step
+  l,e:=explain(query,nil,out[:])
+  if !testing.expect(t,e.code==.None && l.target=="taylor" && len(l.steps)==6) {continue}
+  expected:=[6]string{"angle","function","sine","limit","derivative","taylor"}
+  for step,i in l.steps {testing.expect(t,step.topic.id==expected[i])}
+ }
+}
+
+@(test)
+relation_taylor_arcs_render :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ catalog:=k.math_catalog()
+ labels:[64]gp.Label
+ c:=a.Canvas{window=&w,labels=labels[:],bounds={0,0,1280,720},scale=1}
+ testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+ testing.expect(t,relations(&c,catalog,"Relations",1500,1500))
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ found_label:=false
+ for label in labels[:c.count] {if label.text=="taylor" {found_label=true}}
+ testing.expect(t,found_label)
+ full:=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+ copy(full,ui.window_commands(&w))
+ // Compare each isolated authored arc, including its two final arrowhead strokes,
+ // with the full diagram. This also checks the two distinct destinations.
+ for destination in ([2]string{"sine","derivative"}) {
+  edge:=[1]k.Edge{{from="taylor",to=destination,kind=.Requires}}
+  isolated_labels:[64]gp.Label
+  isolated:=a.Canvas{window=&w,labels=isolated_labels[:],bounds=c.bounds,scale=1}
+  testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+  testing.expect(t,relations(&isolated,{topics=catalog.topics,edges=edge[:]},"Relations",1500,1500))
+  _,isolated_err:=ui.commit_frame(&w)
+  testing.expect(t,isolated_err==.None)
+  gold_count:=0
+  for cmd in ui.window_commands(&w) {
+   if cmd.color!=a.GOLD {continue}
+   matched:=false
+   for actual in full {if actual==cmd {matched=true; break}}
+   testing.expect(t,matched)
+   gold_count+=1
+  }
+  testing.expect(t,gold_count>=98)
+ }
+}
+
+@(test)
+taylor_public_seek_and_endpoint :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ steps:[16]k.Step
+ l,e:=explain("Explain Taylor series",nil,steps[:])
+ if !testing.expect(t,e.code==.None && len(l.steps)==6) {return}
+ last:=l.steps[5]
+ if !testing.expect(t,last.topic.id=="taylor" && last.topic.duration_ms==12000) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ times:=[11]i64{0,2999,3000,3001,5999,6000,6001,8999,9000,9001,11999}
+ commands:[11][]ui.Command
+ saved:[11][]gp.Label
+ for ms,i in times {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=1}
+  testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+  testing.expect(t,sample(&c,l,last.start_ms+ms))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  commands[i]=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+  copy(commands[i],ui.window_commands(&w))
+  saved[i]=make([]gp.Label,c.count,context.temp_allocator)
+  copy(saved[i],labels[:c.count])
+  stage := min(int(ms/3000), 3)
+  degrees := [4]string{"Degree 1", "Degree 3", "Degree 5", "Degree 7"}
+  errors := [4]string{"−0.502505", "+0.059995", "−0.003286", "+0.000104"}
+  terms := [4]string{"x", "− x³ / 6", "+ x⁵ / 120", "− x⁷ / 5040"}
+  found_degree, found_error := false, false
+  found_terms: [4]bool
+  for item in labels[:c.count] {
+   if item.text == degrees[stage] {found_degree = true}
+   if item.text == errors[stage] {found_error = true}
+   for term, j in terms {if item.text == term {found_terms[j] = true}}
+  }
+  testing.expect(t, found_degree && found_error)
+  for found, j in found_terms {testing.expect(t, found == (j <= stage))}
+ }
+ for i in ([5]int{10,4,0,8,4}) {
+  labels:[64]gp.Label
+  c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=1}
+  testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+  testing.expect(t,sample(&c,l,last.start_ms+times[i]))
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  actual:=ui.window_commands(&w)
+  if testing.expect(t,len(actual)==len(commands[i])) {for cmd,j in actual {testing.expect_value(t,cmd,commands[i][j])}}
+  if testing.expect(t,c.count==len(saved[i])) {for label,j in labels[:c.count] {testing.expect_value(t,label,saved[i][j])}}
+ }
+ labels:[64]gp.Label
+ c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=1}
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,!sample(&c,l,l.total_ms))
+ ui.abort_frame(&w)
+}
+
+@(test)
+taylor_embedded_prerequisite_clip_and_retry :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ steps:[16]k.Step
+ l,e:=explain("Explain Taylor series",nil,steps[:])
+ if !testing.expect(t,e.code==.None && len(l.steps)==6) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for scale in ([2]f32{1,2}) {
+  for index in ([4]int{0,1,3,5}) {
+   labels:[64]gp.Label
+   labels[0].text="host prefix"
+   c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=scale}
+   host:=ui.Rect{0,0,900,500}
+   parent:=ui.Rect{100,80,300,200}
+   testing.expect(t,ui.begin_frame(&w,host)==.None)
+   testing.expect(t,ui.push_clip(&w,parent)==.None)
+   clips:=w.buffers[1-w.committed].clips
+   effective,_:=ui.raster_bounds(c.bounds,clips[len(clips)-1])
+   ms:=l.steps[index].start_ms+l.steps[index].topic.duration_ms/2
+   testing.expect(t,sample(&c,l,ms))
+   testing.expect(t,c.count>1 && labels[0].text=="host prefix")
+   for item in labels[1:c.count] {testing.expect_value(t,item.clip,effective)}
+   testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+   testing.expect(t,ui.pop_clip(&w)==.None)
+   _,err:=ui.commit_frame(&w)
+   testing.expect(t,err==.None)
+   previous:=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+   copy(previous,ui.window_commands(&w))
+   c.labels=labels[:1]
+   c.count=1
+   testing.expect(t,ui.begin_frame(&w,host)==.None)
+   testing.expect(t,!sample(&c,l,ms) && c.failed)
+   ui.abort_frame(&w)
+   actual:=ui.window_commands(&w)
+   if testing.expect(t,len(actual)==len(previous)) {for cmd,i in actual {testing.expect_value(t,cmd,previous[i])}}
+   c.labels=labels[:]
+   c.count=1
+   c.failed=false
+   testing.expect(t,ui.begin_frame(&w,host)==.None)
+   testing.expect(t,sample(&c,l,ms))
+   _,retry_err:=ui.commit_frame(&w)
+   testing.expect(t,retry_err==.None)
+  }
  }
 }

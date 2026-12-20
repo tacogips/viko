@@ -11,7 +11,7 @@ import lesson "../../lesson"
 
 main :: proc() {
 	if !run() {
-		fmt.eprintln("viko <sine|derivative|integral|shear|pythagoras|history|all|lesson request> <frames per scene> > raw.bgra")
+		fmt.eprintln("viko <sine|derivative|integral|shear|pythagoras|taylor|history|all|lesson request> <frames per scene> > raw.bgra")
 		os.exit(1)
 	}
 }
@@ -26,7 +26,9 @@ run :: proc() -> bool {
 	plan:k.Lesson
 	history:=os.args[1]=="history"
 	if os.args[1]=="ownership-check" {return ownership_capture_check()}
-	if os.args[1]=="pythagoras-embedded" {return pythagoras_embedded_capture()}
+	if os.args[1]=="pythagoras-embedded" {return pythagoras_embedded_capture(false)}
+	if os.args[1]=="taylor-foundations" {return taylor_foundations_capture()}
+	if os.args[1]=="taylor-embedded" {return pythagoras_embedded_capture(true)}
 	if os.args[1]=="pythagoras-slot" {return pythagoras_slot_capture()}
 	if !found && !all && !history {
 		program,issue:=lesson.explain(os.args[1],nil,storage[:])

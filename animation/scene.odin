@@ -6,7 +6,7 @@ import "core:fmt"
 import gp "gekko:scene_paint"
 import ui "gekko:ui"
 
-Visual :: enum {Sine, Derivative, Integral, Shear, Pythagoras}
+Visual :: enum {Sine, Derivative, Integral, Shear, Pythagoras, Taylor}
 
 resolve :: proc(id:string) -> (Visual,bool) {
 	switch id {
@@ -15,6 +15,7 @@ resolve :: proc(id:string) -> (Visual,bool) {
 	case "integral": return .Integral,true
     case "shear": return .Shear,true
     case "pythagoras": return .Pythagoras,true
+    case "taylor": return .Taylor,true
 	}
 	return {},false
 }
@@ -163,7 +164,7 @@ valid_canvas :: proc(c:^Canvas) -> bool {
 // Append to a host-owned frame. No window creation, implicit clock or nested frame.
 // Supply a 16:9 rectangle, enough label slots and a live temporary allocator.
 sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
-	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Pythagoras) {return false}
+	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Taylor) {return false}
 	t := f64(elapsed(now,0,duration))/f64(duration)
 	entry_count := c.count
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
@@ -171,7 +172,7 @@ sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
 	label_clip,_ := ui.raster_bounds(c.bounds,clips[len(clips)-1])
 	rect(c,0,0,1280,720,BG)
 	label(c,68,54,17,"V I K O     /     M A T H E M A T I C S",MINT)
-	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area",.Shear="How a matrix moves a vector",.Pythagoras="Pythagoras by area"}
+	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area",.Shear="How a matrix moves a vector",.Pythagoras="Pythagoras by area",.Taylor="Sine from odd powers"}
 	label(c,66,115,43,titles[v],INK)
 	rect(c,68,681,1144,3,GRID)
 	rect(c,68,681,1144*t,3,MINT)
@@ -180,6 +181,7 @@ sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
 	case .Derivative,.Integral: calculus(c,v,t)
     case .Shear: shear(c,t)
     case .Pythagoras: pythagoras(c,t)
+    case .Taylor: draw_taylor(c,now,duration)
 	}
 	clip_error := ui.pop_clip(c.window)
 	for i in entry_count..<c.count {c.labels[i].clip = label_clip}

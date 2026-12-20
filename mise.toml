@@ -43,11 +43,11 @@ run = "odin build vendor/raven/cli -out:.raven/raven"
 
 [tasks.prove]
 depends = ["build:raven"]
-run = [".raven/raven lean prove proofs/Timeline.lean", ".raven/raven lean prove proofs/Calculus.lean", ".raven/raven lean prove proofs/Shear.lean", ".raven/raven lean prove proofs/Pythagoras.lean"]
+run = [".raven/raven lean prove proofs/Timeline.lean", ".raven/raven lean prove proofs/Calculus.lean", ".raven/raven lean prove proofs/Shear.lean", ".raven/raven lean prove proofs/Pythagoras.lean", ".raven/raven lean prove proofs/Taylor.lean"]
 
 [tasks.model]
 depends = ["build:raven"]
-run = [".raven/raven quint check specs/transport.qnt", "odin build tests/replay -collection:gekko=vendor/gekko -vet -out:.raven/replay", "python -B scripts/replay.py"]
+run = [".raven/raven quint check specs/transport.qnt", "odin build tests/replay -collection:gekko=vendor/gekko -vet -out:.raven/replay", ".raven/raven builds run -- python -B scripts/replay.py"]
 
 [tasks."test:animation"]
 depends = ["prepare"]
@@ -61,7 +61,7 @@ run = "odin build examples/render -vet -collection:gekko=vendor/gekko -out:.rave
 run = "python -B scripts/packages.py"
 
 [tasks.test]
-depends = ["test:render","test:lesson","verify:packages","prove","model","test:animation","test:knowledge","build"]
+depends = ["test:render","test:taylor-numeric","test:lesson","verify:packages","prove","model","test:animation","test:knowledge","build"]
 
 [tasks."test:lesson"]
 depends = ["prepare"]
@@ -70,3 +70,7 @@ run = "odin test lesson -collection:gekko=vendor/gekko -vet -out:.raven/lesson-t
 [tasks."test:render"]
 depends = ["build"]
 run = "python -B scripts/check_render.py"
+
+[tasks."test:taylor-numeric"]
+depends = ["prepare"]
+run = ["odin build tests/taylor_numeric -collection:gekko=vendor/gekko -vet -out:.raven/taylor-numeric", "python -B scripts/check_taylor_numeric.py"]

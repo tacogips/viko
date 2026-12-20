@@ -10,8 +10,8 @@ import ui "gekko:ui"
 // displays contextual links as well as mandatory prerequisites.
 relations :: proc(c:^a.Canvas, catalog:k.Catalog, title:string, ms,duration:u64) -> bool {
 	n:=len(catalog.topics)
-	if !a.valid_canvas(c) || n<2 || n>6 || duration==0 || len(catalog.edges)>12 {return false}
-	nodes:[6]a.Point
+	if !a.valid_canvas(c) || n<2 || n>7 || duration==0 || len(catalog.edges)>12 {return false}
+	nodes:[7]a.Point
 	for topic,i in catalog.topics {
 		if topic.id=="" {return false}
 		for other in catalog.topics[:i] {if other.id==topic.id {return false}}
@@ -56,7 +56,9 @@ relations :: proc(c:^a.Canvas, catalog:k.Catalog, title:string, ms,duration:u64)
 	for topic,i in catalog.topics {
 		a.dot(c,nodes[i],9,a.INK)
 		a.label(c,nodes[i].x-55,412,21,topic.id,a.INK)
-		a.label(c,nodes[i].x-55,444,17,topic.formula,a.DIM)
+		formula_y:=444.0
+		if n==7 && i%2==1 {formula_y=478}
+		a.label(c,nodes[i].x-55,formula_y,17,topic.formula,a.DIM)
 	}
 	for name,i in ([3]string{"Requires","Precedes","Influences"}) {
 		x:=68+f64(i)*250
