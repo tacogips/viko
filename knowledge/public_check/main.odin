@@ -1,6 +1,7 @@
 package main
 import k ".."
 main :: proc() {
+ public_seek_check()
  public_diamond_check()
  public_catalog_check()
  public_failure_check()
@@ -37,4 +38,22 @@ public_diamond_check :: proc() {
  lesson, issue := k.plan({topics[:],edges[:]},"a",nil,out[:])
  assert(issue.code == .None && len(lesson.steps)==4)
  assert(lesson.steps[0].topic.id=="d" && lesson.steps[1].topic.id=="c" && lesson.steps[2].topic.id=="b" && lesson.steps[3].topic.id=="a")
+}
+
+public_seek_check :: proc() {
+ topics := [?]k.Topic{{id="end",narration="end",visual_id="end",duration_ms=7},{id="base",narration="base",visual_id="base",duration_ms=3}}
+ edges := [?]k.Edge{{"end","base",.Requires}}
+ out: [2]k.Step
+ lesson, issue := k.compile({topics[:],edges[:]}, "end", nil, out[:])
+ assert(issue.code == .None && lesson.total_ms == 10)
+ step, offset, ok := k.cue_at(lesson, 3)
+ assert(ok && step.topic.id == "end" && offset == 0)
+ step, offset, ok = k.cue_at(lesson, 2)
+ assert(ok && step.topic.id == "base" && offset == 2)
+ step, offset, ok = k.cue_at(lesson, 9)
+ assert(ok && step.topic.id == "end" && offset == 6)
+ _, _, ok = k.cue_at(lesson, -1)
+ assert(!ok)
+ _, _, ok = k.cue_at(lesson, 10)
+ assert(!ok)
 }

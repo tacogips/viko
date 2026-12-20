@@ -146,7 +146,7 @@ extra_limits :: proc(t: ^testing.T) {
 
 @(test)
 independent_reordered_diamond_with_duplicate_edge :: proc(t: ^testing.T) {
- topics := [?]Topic{{id="a",narration="a",visual_id="a",duration_ms=1},{id="b",narration="b",visual_id="b",duration_ms=1},{id="c",narration="c",visual_id="c",duration_ms=1},{id="d",narration="d",visual_id="d",duration_ms=1}}
+ topics := [?]Topic{{id="d",narration="d",visual_id="d",duration_ms=1},{id="c",narration="c",visual_id="c",duration_ms=1},{id="a",narration="a",visual_id="a",duration_ms=1},{id="b",narration="b",visual_id="b",duration_ms=1}}
  edges := [?]Edge{{"a","c",.Requires},{"a","b",.Requires},{"c","d",.Requires},{"c","d",.Requires},{"b","d",.Requires}}
  out: [4]Step
  lesson, issue := plan({topics[:],edges[:]},"a",nil,out[:])
@@ -154,4 +154,51 @@ independent_reordered_diamond_with_duplicate_edge :: proc(t: ^testing.T) {
   expected := [?]string{"d","c","b","a"}
   for step, i in lesson.steps {testing.expect(t,step.topic.id==expected[i] && step.start_ms==i64(i))}
  }
+}
+
+@(test)
+exact_lessons_and_seeks :: proc(t: ^testing.T) {
+ inputs := [?]string{"sine","正弦","sin","derivative","微分","integral","積分"}
+ expected := [?][3]Topic{
+  {{id="angle",narration="Measure a turn in radians.",formula="θ = s/r",visual_id="angle",duration_ms=1000},{id="function",narration="Map each input to one output.",formula="y = f(x)",visual_id="function",duration_ms=1000},{id="sine",narration="Read the vertical coordinate on the unit circle.",formula="y = sin θ",visual_id="sine",duration_ms=2000}},
+  {}, {},
+  {{id="function",narration="Map each input to one output.",formula="y = f(x)",visual_id="function",duration_ms=1000},{id="limit",narration="Follow the output as the input approaches a point.",formula="limₓ→ₐ f(x)",visual_id="limit",duration_ms=1500},{id="derivative",narration="Take the limit of secant slopes.",formula="limₕ→₀ (f(x+h)−f(x))/h",visual_id="derivative",duration_ms=2500}},
+  {},
+  {{id="function",narration="Map each input to one output.",formula="y = f(x)",visual_id="function",duration_ms=1000},{id="limit",narration="Follow the output as the input approaches a point.",formula="limₓ→ₐ f(x)",visual_id="limit",duration_ms=1500},{id="integral",narration="Refine a sum of signed areas.",formula="∫ₐᵇ f(x) dx",visual_id="integral",duration_ms=2500}},
+  {},
+ }
+ expected[1]=expected[0]; expected[2]=expected[0]; expected[4]=expected[3]; expected[6]=expected[5]
+ out: [3]Step
+ for input,i in inputs {
+  l,e:=compile(math_catalog(),input,nil,out[:]); if !testing.expect(t,e.code==.None && len(l.steps)==3) {continue}
+  start:i64=0
+  for step,j in l.steps {
+   x:=expected[i][j]; a:=step.topic
+   testing.expect(t,a.id==x.id && a.narration==x.narration && a.formula==x.formula && a.visual_id==x.visual_id && a.duration_ms==x.duration_ms && step.start_ms==start)
+   s,offset,ok:=cue_at(l,start); testing.expect(t,ok && s.topic.id==x.id && offset==0)
+   s,offset,ok=cue_at(l,start+x.duration_ms-1); testing.expect(t,ok && s.topic.id==x.id && offset==x.duration_ms-1)
+   start+=x.duration_ms
+  }
+  testing.expect(t,l.total_ms==start)
+  s,offset,ok:=cue_at(l,1); testing.expect(t,ok && s.topic.id==expected[i][0].id && offset==1)
+  s,offset,ok=cue_at(l,start); testing.expect(t,!ok && s.topic.id=="" && offset==0)
+  cue,valid:=demo(input); testing.expect(t,valid && cue==expected[i][2].visual_id)
+ }
+ invalid := [?]string{"", "angle"}
+ for input in invalid {cue,ok:=demo(input); testing.expect(t,!ok && cue=="")}
+ s,offset,ok:=cue_at({},0); testing.expect(t,!ok && s.topic.id=="" && offset==0)
+}
+
+@(test)
+validation_and_unreachable_cycle :: proc(t: ^testing.T) {
+ ts := [?]Topic{{id="a",narration="a",visual_id="a",duration_ms=1},{id="b",narration="b",visual_id="b",duration_ms=1}}
+ es := [?]Edge{{"b","b",.Requires}}
+ out:[2]Step
+ l,e:=plan({ts[:],es[:]},"a",nil,out[:]); testing.expect(t,e.code==.None && len(l.steps)==1)
+ _,e=plan({ts[:],es[:]},"b",nil,out[:]); testing.expect(t,e.code==.Cycle && e.id=="b" && e.related=="b" && e.edge_index==0)
+ _,e=plan({ts[:],nil},"missing",nil,out[:]); testing.expect(t,e.code==.MissingTopic && e.id=="missing" && e.related=="" && e.edge_index == -1)
+ ts[0].duration_ms=0
+ _,e=plan({ts[:],nil},"a",nil,out[:]); testing.expect(t,e.code==.InvalidTopic && e.id=="a" && e.related=="" && e.edge_index == -1)
+ ts[0].duration_ms=1; es[0]=Edge{"a","",.Requires}
+ _,e=plan({ts[:],es[:]},"a",nil,out[:]); testing.expect(t,e.code==.InvalidEdge && e.id=="a" && e.related=="" && e.edge_index==0)
 }
