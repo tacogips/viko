@@ -47,10 +47,10 @@ For other disciplines pass your own topics, narration, formulas, visual IDs and 
 
 Import the animation directory and map the Odin collection `gekko` to the host's Gekko checkout. Bukko can use `-collection:gekko=vendor/emaki/odin/gekko` to share Emaki's pin. Call `animation.sample` inside a Gekko UI frame with a 16:9 slot in logical points. Supply a fresh Canvas with a window pointer, backing scale and writable label storage. Abort the frame if the call fails. Commit and pass the populated label prefix to scene_paint before resetting temporary memory. The renderer, timeline, allocator and window belong to the host. See [the standalone consumer](examples/render/main.odin).
 
-Use `plot` with an Odin callback for parametric curves in the 1280 × 720 design space. Return false at breaks. Use `advance` for pause, play, seek and bounded millisecond ticks.
+Use `Plane`, `project` and `unproject` to convert between mathematical coordinates (y up) and screen coordinates (y down). The inverse is useful for scrubbing a curve from a pointer. Use `plot` with an Odin callback for parametric curves in the 1280 × 720 design space. Return false at breaks. Use `advance` for pause, play, seek and bounded millisecond ticks.
 
 ## Verification
 
-`mise run prove` checks time clamping and monotonicity in Lean. `mise run model` simulates a bounded transport in Quint and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
+`mise run prove` checks time clamping, monotonicity, a secant polynomial identity and the midpoint quadrature formula for x² on [0,3] in Lean. The proofs cover exact arithmetic. Odin tests separately compare floating-point areas against the formula for 2 through 64 rectangles. `mise run model` simulates a bounded transport in Quint and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
 
 See [design references](docs/viko/references.md) and the [lesson compiler plan](docs/viko/design.md).

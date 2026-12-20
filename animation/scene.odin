@@ -92,7 +92,7 @@ wave :: proc(t:f64,_:rawptr) -> (Point,bool) {
 }
 @(private)
 parabola :: proc(x:f64,_:rawptr) -> (Point,bool) {
-	return {520+x*216,548-42*x*x},true
+	return project({{0,0},{3,9},{520,170},{1168,548}},{x,x*x})
 }
 
 @(private)
@@ -138,12 +138,11 @@ calculus :: proc(c:^Canvas,v:Visual,t:f64) {
 		label(c,68,448,23,fmt.tprintf("Slope = %.2f",2*x),INK)
 	} else {
 		n := 2+int(62*t*t)
-		dx := 3.0/f64(n)
 		sum:f64
 		for i in 0..<n {
-			x := (f64(i)+0.5)*dx
-			sum += x*x*dx
-			rect(c,521+216*dx*f64(i),548-42*x*x,216*dx-2,42*x*x,{0.23,0.48,0.87,0.65})
+			_,h,dx,_ := midpoint_square(i,n)
+			sum += h*dx
+			rect(c,521+216*dx*f64(i),548-42*h,216*dx-2,42*h,{0.23,0.48,0.87,0.65})
 		}
 		label(c,68,318,31,"∫₀³ x² dx = 9",BLUE)
 		label(c,68,406,23,fmt.tprintf("%d rectangles",n),DIM)

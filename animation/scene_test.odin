@@ -46,3 +46,27 @@ embedded_frames :: proc(t:^testing.T) {
 		}
 	}
 }
+
+@(test)
+math_coordinate_contract :: proc(t:^testing.T) {
+	p:=Plane{{-2,-4},{5,6},{100,60},{800,560}}
+	for x in -2..=5 {
+		for y in -4..=6 {
+			v:=Point{f64(x),f64(y)}
+			q,ok:=project(p,v)
+			back,invertible:=unproject(p,q)
+			testing.expect(t,ok && invertible && abs(back.x-v.x)<1e-12 && abs(back.y-v.y)<1e-12)
+		}
+	}
+	_,bad:=project({}, {})
+	testing.expect(t,!bad)
+	for n in 2..=64 {
+		sum:f64
+		for i in 0..<n {
+			_,h,dx,ok:=midpoint_square(i,n)
+			testing.expect(t,ok)
+			sum+=h*dx
+		}
+		testing.expect(t,abs(sum-(9.0-9.0/(4*f64(n*n))))<1e-12)
+	}
+}
