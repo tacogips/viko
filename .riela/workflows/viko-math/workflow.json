@@ -5,6 +5,11 @@
     "maxLoopIterations": 200,
     "nodeTimeoutMs": 3600000
   },
+  "loop": {
+    "convergence": {
+      "enabled": false
+    }
+  },
   "entryStepId": "design",
   "nodes": [
     {
