@@ -1,6 +1,5 @@
 package knowledge
 
-import "core:strings"
 
 Relation :: enum { Requires, Precedes, Influences }
 Code :: enum { None, LimitExceeded, InvalidTopic, DuplicateID, AmbiguousKey, InvalidEdge, MissingTopic, UnknownText, Cycle, DurationOverflow, OutputTooSmall }
@@ -11,7 +10,13 @@ Step :: struct { topic: Topic, start_ms: i64 }
 Lesson :: struct { target: string, steps: []Step, total_ms: i64 }
 Issue :: struct { code: Code, id, related: string, edge_index: int }
 issue :: proc(c: Code, id: string = "", related: string = "", edge: int = -1) -> Issue { return {c,id,related,edge} }
-trim :: proc(s: string) -> string { return strings.trim_space(s) }
+ascii_space :: proc(c: u8) -> bool { return c == ' ' || (c >= 9 && c <= 13) }
+trim :: proc(s: string) -> string {
+ start := 0; end := len(s)
+ for start < end && ascii_space(s[start]) { start += 1 }
+ for end > start && ascii_space(s[end-1]) { end -= 1 }
+ return s[start:end]
+}
 normalized_equal :: proc(aa,bb: string) -> bool {
  a:=trim(aa); b:=trim(bb)
  if len(a)!=len(b) {return false}

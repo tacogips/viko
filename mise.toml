@@ -61,8 +61,12 @@ run = "odin build examples/render -vet -collection:gekko=vendor/gekko -out:.rave
 run = "python -B scripts/packages.py"
 
 [tasks.test]
-depends = ["test:lesson","verify:packages","prove","model","test:animation","test:knowledge","build"]
+depends = ["test:render","test:lesson","verify:packages","prove","model","test:animation","test:knowledge","build"]
 
 [tasks."test:lesson"]
 depends = ["prepare"]
 run = "odin test lesson -collection:gekko=vendor/gekko -vet -out:.raven/lesson-test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true"
+
+[tasks."test:render"]
+depends = ["build"]
+run = "python -B scripts/check_render.py"

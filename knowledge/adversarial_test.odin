@@ -27,3 +27,19 @@ independent_demo_and_seek :: proc(t: ^testing.T) {
  want := [?]string{"","angle","angle","function","function","sine","sine",""}
  for ms,i in times {s,_,valid:=cue_at(l,ms); testing.expect(t,valid==(want[i]!="") && s.topic.id==want[i])}
 }
+
+@(test)
+independent_ambiguity_and_overflow :: proc(t: ^testing.T) {
+ aliases := [?]string{"  SHARED "}
+ other := [?]string{"shared"}
+ ts := [?]Topic{{id="a", aliases=aliases[:], narration="a", visual_id="a", duration_ms=1}, {id="b", aliases=other[:], narration="b", visual_id="b", duration_ms=1}}
+ _, e := lookup({ts[:], nil}, "a")
+ testing.expect(t, e.code == .AmbiguousKey)
+ ts[0].aliases=nil; ts[1].aliases=nil
+ ts[0].duration_ms=9223372036854775807
+ es := [?]Edge{{"a", "b", .Requires}}
+ out: [2]Step
+ out[0].start_ms=73
+ _, e=plan({ts[:],es[:]}, "a", nil, out[:])
+ testing.expect(t,e.code == .DurationOverflow && out[0].start_ms == 73)
+}
