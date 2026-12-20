@@ -2,6 +2,8 @@
 
 A seekable mathematical animation library for Odin dev-2026-12 and Gekko on macOS. Draw directly into an existing document view or capture frames offline. The first three scenes connect the unit circle to a sine wave, follow a tangent to a parabola, and refine a midpoint sum.
 
+[Rendering design](docs/viko/rendering.md) · [Progress and handover](docs/viko/handover.md)
+
 [Watch the 15-second example](docs/examples/math.mp4)
 
 ![Three frames from the example](docs/examples/frames.png)
