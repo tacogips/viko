@@ -589,3 +589,291 @@ pythagoras_boundary_vertices :: proc(t:^testing.T) {
   }
  }
 }
+
+// Count commands observed at the Gekko boundary across reveal and seek order.
+@(test)
+pythagoras_triangle_submission_counts :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ defer free_all(context.temp_allocator)
+ for scale in ([2]f32{1,2}) {
+  saved_commands: []ui.Command
+  saved_labels: [64]gp.Label
+  saved_count := 0
+  for time,i in ([12]u64{12000,0,1000,2300,4000,7000,8000,8250,8500,10000,12000,12000}) {
+   labels:[64]gp.Label
+   labels[0].text="host"
+   c:=Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=scale}
+   testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+   testing.expect(t,sample(&c,.Pythagoras,time,12000))
+   _,err:=ui.commit_frame(&w)
+   testing.expect(t,err==.None)
+   count:=0
+   triangles: [6]ui.Command
+   for cmd in ui.window_commands(&w) {if cmd.shape==.Triangle {
+    if count < len(triangles) {triangles[count] = cmd}
+    count+=1
+   }}
+   // Authored 3-4-5 construction, projected independently into the host.
+   vertices := [6][3]Point{
+    {{720,180},{900,180},{720,420}},
+    {{1140,180},{1140,360},{900,180}},
+    {{1140,600},{960,600},{1140,360}},
+    {{720,600},{720,420},{960,600}},
+    {{900,180},{1140,360},{960,600}},
+    {{900,180},{960,600},{720,420}},
+   }
+   old_rows := [12]int{420,0,80,140,280,280,280,420,420,420,420,420}
+   expected_count := [12]int{6,0,1,2,4,4,4,6,6,6,6,6}
+   testing.expect_value(t,count,expected_count[i])
+   commands_at_frame := ui.window_commands(&w)
+   nonfill := len(commands_at_frame)-count
+   previous_total := nonfill+old_rows[i]
+   testing.expect_value(t,previous_total-len(commands_at_frame),old_rows[i]-expected_count[i])
+   first_fill := 2
+   if time > 0 {first_fill = 3}
+   for triangle_index in 0..<min(count,6) {
+    cmd := triangles[triangle_index]
+    if testing.expect(t,first_fill+triangle_index < len(commands_at_frame)) {
+     testing.expect_value(t,commands_at_frame[first_fill+triangle_index],cmd)
+    }
+    testing.expect_value(t,cmd.clip.b,ui.Bounds{37,29,677,389})
+    for vertex in vertices[triangle_index] {
+     q := ui.Point{f32(37+vertex.x/2),f32(29+vertex.y/2)}
+     found := false
+     for actual in cmd.vertices {if actual == q {found = true}}
+     testing.expect(t,found)
+    }
+    alpha:f32 = 0.62
+    tint := GOLD
+    if triangle_index == 0 && time == 1000 {alpha = 0.31}
+    if triangle_index == 1 && time == 2300 {alpha = 0.31}
+    if triangle_index >= 4 {
+     tint = MINT
+     alpha = 0.65
+     if time == 8250 {alpha = 0.325}
+    }
+    testing.expect_value(t,cmd.color.r,tint.r)
+    testing.expect_value(t,cmd.color.g,tint.g)
+    testing.expect_value(t,cmd.color.b,tint.b)
+    testing.expect(t,abs(f64(cmd.color.a-alpha)) < 1e-6)
+   }
+   if count == 6 {
+    // The center must cover both sides of the same diagonal exactly once.
+    a, b := triangles[4], triangles[5]
+    shared: [2]ui.Point
+    shared_count := 0
+    unique_a, unique_b: ui.Point
+    for va in a.vertices {
+     found := false
+     for vb in b.vertices {if va == vb {found = true}}
+     if found {if shared_count < 2 {shared[shared_count] = va}; shared_count += 1} else {unique_a = va}
+    }
+    for vb in b.vertices {
+     found := false
+     for va in a.vertices {if va == vb {found = true}}
+     if !found {unique_b = vb}
+    }
+    testing.expect_value(t, shared_count, 2)
+    if shared_count == 2 {
+     side_a := ui.triangle_orientation(shared[0], shared[1], unique_a)
+     side_b := ui.triangle_orientation(shared[0], shared[1], unique_b)
+     testing.expect(t, side_a != 0 && side_a == -side_b)
+    }
+    testing.expect_value(t, a.color, b.color)
+    // Independently replayed old midpoint strips: 80+60+80+60+140.
+    testing.expect(t, count < 420)
+   }
+   expected:=[12]int{6,0,1,2,4,4,4,6,6,6,6,6}
+   testing.expect_value(t,count,expected[i])
+   testing.expect_value(t,labels[0].text,"host")
+   commands := ui.window_commands(&w)
+   if i == 0 {
+    saved_commands = make([]ui.Command, len(commands), context.temp_allocator)
+    copy(saved_commands, commands)
+    saved_labels = labels
+    saved_count = c.count
+   } else if i == 11 {
+    if testing.expect(t, len(commands) == len(saved_commands)) {
+     for command, j in commands {testing.expect_value(t, command, saved_commands[j])}
+    }
+    if testing.expect(t, c.count == saved_count) {
+     for j in 0..<c.count {testing.expect_value(t, labels[j], saved_labels[j])}
+    }
+   }
+  }
+ }
+}
+
+// The host clip and label prefix survive a fully revealed embedded sample.
+@(test)
+pythagoras_embedded_parent_clip :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ defer free_all(context.temp_allocator)
+ labels:[64]gp.Label
+ labels[0].text="host"
+ labels[0].clip={1,2,3,4}
+ host_clip:=labels[0].clip
+ c:=Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=2}
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,ui.push_clip(&w,{100,80,300,200})==.None)
+ clips:=w.buffers[1-w.committed].clips
+ expected,_:=ui.raster_bounds(c.bounds,clips[len(clips)-1])
+ testing.expect(t,sample(&c,.Pythagoras,12000,12000))
+ testing.expect_value(t,labels[0].text,"host")
+ testing.expect_value(t,labels[0].clip,host_clip)
+ for i in 1..<c.count {testing.expect_value(t,labels[i].clip,expected)}
+ testing.expect(t,ui.pop_clip(&w)==.None)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+}
+
+// A rejected triangle poisons the host builder, so no partial frame can commit.
+@(test)
+triangle_submission_failure_prevents_commit :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ labels:[4]gp.Label
+ c:=Canvas{window=&w,labels=labels[:],bounds={0,0,640,360},scale=1}
+ testing.expect(t,ui.begin_frame(&w,c.bounds)==.None)
+ triangle_fill(&c,{0,0},{100,0},{0,100},GOLD)
+ testing.expect(t,!c.failed)
+ triangle_fill(&c,{math.nan_f64(),0},{100,0},{0,100},GOLD)
+ testing.expect(t,c.failed)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err!=.None)
+ testing.expect(t,len(ui.window_commands(&w))==0)
+ ui.abort_frame(&w)
+}
+
+// Exhausted label storage must not allow the partially sampled frame to publish.
+@(test)
+sampler_label_exhaustion_prevents_commit :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ defer free_all(context.temp_allocator)
+ labels:[1]gp.Label
+ labels[0].text="host"
+ c:=Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=1}
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,!sample(&c,.Pythagoras,12000,12000))
+ testing.expect_value(t,labels[0].text,"host")
+ ui.abort_frame(&w)
+ testing.expect_value(t,len(ui.window_commands(&w)),0)
+}
+
+// A late label failure after triangle submission leaves the committed host frame intact on abort.
+@(test)
+pythagoras_late_failure_preserves_host :: proc(t:^testing.T) {
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ defer free_all(context.temp_allocator)
+ labels:[64]gp.Label
+ labels[0].text="host"
+ bounds:=ui.Rect{37,29,640,360}
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,ui.add_triangle(&w,{10,10},{30,10},{10,30},GOLD)==.None)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ prior:=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+ copy(prior,ui.window_commands(&w))
+ // First measure required label capacity using the public sampler.
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ full:=Canvas{window=&w,labels=labels[:],count=1,bounds=bounds,scale=1}
+ testing.expect(t,sample(&full,.Pythagoras,12000,12000))
+ required:=full.count
+ ui.abort_frame(&w)
+ testing.expect(t,required>2)
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ short:=Canvas{window=&w,labels=labels[:required-1],count=1,bounds=bounds,scale=1}
+ testing.expect(t,!sample(&short,.Pythagoras,12000,12000))
+ staged:=w.buffers[1-w.committed].commands
+ triangles:=0
+ for cmd in staged {if cmd.shape==.Triangle {triangles+=1}}
+ testing.expect_value(t,triangles,6)
+ ui.abort_frame(&w)
+ testing.expect_value(t,labels[0].text,"host")
+ if testing.expect_value(t,len(ui.window_commands(&w)),len(prior)) {
+  for cmd,i in ui.window_commands(&w) {testing.expect_value(t,cmd,prior[i])}
+ }
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ retry:=Canvas{window=&w,labels=labels[:],count=1,bounds=bounds,scale=1}
+ testing.expect(t,sample(&retry,.Pythagoras,12000,12000))
+ _,err=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ testing.expect_value(t,retry.count,required)
+}
+
+// Fail command growth on the second triangle of a public embedded sample.
+@(test)
+pythagoras_triangle_allocation_failure_preserves_host :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ track:mem.Tracking_Allocator
+ mem.tracking_allocator_init(&track,context.allocator)
+ defer mem.tracking_allocator_destroy(&track)
+ fault:=Sampler_Fault_Allocator{backing=mem.tracking_allocator(&track)}
+ w:ui.Window
+ ui.window_init(&w,mem.Allocator{procedure=sampler_fault_alloc,data=&fault})
+ labels:[64]gp.Label
+ labels[0].text="host"
+ viewport:=ui.Rect{0,0,900,500}
+ bounds:=ui.Rect{37,29,640,360}
+ testing.expect(t,ui.begin_frame(&w,viewport)==.None)
+ testing.expect(t,ui.add_triangle(&w,{10,10},{30,10},{10,30},GOLD)==.None)
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ prior:=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+ copy(prior,ui.window_commands(&w))
+ testing.expect(t,ui.begin_frame(&w,viewport)==.None)
+ measured:=Canvas{window=&w,labels=labels[:],count=1,bounds=bounds,scale=1}
+ testing.expect(t,sample(&measured,.Pythagoras,12000,12000))
+ staged:=w.buffers[1-w.committed].commands
+ second:=-1
+ triangles:=0
+ for cmd,i in staged {
+  if cmd.shape==.Triangle {triangles+=1; if triangles==2 {second=i; break}}
+ }
+ testing.expect(t,second>0)
+ required:=measured.count
+ ui.abort_frame(&w)
+ testing.expect(t,ui.begin_frame(&w,viewport)==.None)
+ commands:=&w.buffers[1-w.committed].commands
+ // Leave exactly enough room for all commands preceding the second triangle.
+ for cap(commands^)-len(commands^) < second {
+  testing.expect(t,ui.add_triangle(&w,{10,10},{30,10},{10,30},GOLD)==.None)
+ }
+ for cap(commands^)-len(commands^) > second {
+  testing.expect(t,ui.add_triangle(&w,{10,10},{30,10},{10,30},GOLD)==.None)
+ }
+ prefix:=len(commands^)
+ fault.fail=true
+ c:=Canvas{window=&w,labels=labels[:],count=1,bounds=bounds,scale=1}
+ testing.expect(t,!sample(&c,.Pythagoras,12000,12000))
+ testing.expect(t,fault.rejected>0 && c.failed)
+ testing.expect_value(t,len(commands^),prefix+second)
+ testing.expect(t,commands^[len(commands^)-1].shape==.Triangle)
+ ui.abort_frame(&w)
+ testing.expect_value(t,labels[0].text,"host")
+ if testing.expect_value(t,len(ui.window_commands(&w)),len(prior)) {
+  for cmd,i in ui.window_commands(&w) {testing.expect_value(t,cmd,prior[i])}
+ }
+ fault.fail=false
+ testing.expect(t,ui.begin_frame(&w,viewport)==.None)
+ retry:=Canvas{window=&w,labels=labels[:],count=1,bounds=bounds,scale=1}
+ testing.expect(t,sample(&retry,.Pythagoras,12000,12000))
+ _,err=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ testing.expect_value(t,retry.count,required)
+ triangles=0
+ for cmd in ui.window_commands(&w) {if cmd.shape==.Triangle {triangles+=1}}
+ testing.expect_value(t,triangles,6)
+ testing.expect_value(t,labels[0].text,"host")
+ ui.window_close(&w)
+ testing.expect_value(t,len(track.allocation_map),0)
+}

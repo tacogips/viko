@@ -198,3 +198,88 @@ if ink_count(slot_frames[2], 70, 157, 300, 177) < 15:
     raise SystemExit("Missing embedded final equation")
 width, height = 1280, 720
 landmark(final, 1190, 390, (26, 15, 10), "Pythagoras background", radius=0, tolerance=4)
+
+
+# Independent physical-pixel oracle for the embedded triangle capture.
+raw = subprocess.check_output([renderer, "pythagoras-embedded", "2"])
+offset = 0
+for scale in (1, 2):
+    w, h = 900 * scale, 500 * scale
+    frame_size = w * h * 4
+    parents = []
+    for parent in range(2):
+        pairs = []
+        for phase in range(7):
+            pair = []
+            for suppressed in range(2):
+                frame = raw[offset:offset + frame_size]
+                if len(frame) != frame_size:
+                    raise SystemExit("Truncated embedded capture")
+                offset += frame_size
+                pair.append(frame)
+            pairs.append(pair)
+        parents.append(pairs)
+    def pixel(frame, x, y):
+        i = 4 * (y * w + x)
+        return frame[i:i + 3]
+    def exact(frame, x, y, expected, name, tolerance=3):
+        actual = pixel(frame, x, y)
+        if len(actual) != 3 or any(abs(a-b) > tolerance for a, b in zip(actual, expected)):
+            raise SystemExit(f"{name} at {scale}x ({x},{y}): {list(actual)} expected {expected}")
+    bg = (26, 15, 10)
+    clear = (77, 26, 51)
+    for parent_index, pairs in enumerate(parents):
+        if pairs[4][0] != pairs[6][0]:
+            before, after = pairs[4][0], pairs[6][0]
+            differing = [i for i, (a, b) in enumerate(zip(before, after)) if a != b]
+            i = differing[0]
+            x, y = (i // 4) % w, (i // 4) // w
+            start = i - i % 4
+            raise SystemExit(
+                f"Embedded backward seek changed final frame at {scale}x "
+                f"parent={parent_index}: {len(differing)} differing bytes; "
+                f"first pixel ({x},{y}) BGRA "
+                f"{list(before[start:start+4])} -> {list(after[start:start+4])}"
+            )
+        for present, suppressed in pairs:
+            exact(present, 730*scale, 110*scale, gold, "caller marker", 3)
+            exact(present, 800*scale, 180*scale, clear, "marker bbox exterior")
+            exact(present, 700*scale, 300*scale, clear, "slot exterior")
+    # Title is the only change in each paired capture. Its reference ink must
+    # cross the parent clip and survive exactly on the inside.
+    full, clipped = parents[0][4], parents[1][4]
+    left = right = 0
+    for y in range(29*scale, 120*scale):
+        for x in range(37*scale, 200*scale):
+            f = pixel(full[0], x, y) != pixel(full[1], x, y)
+            c = pixel(clipped[0], x, y) != pixel(clipped[1], x, y)
+            if x < 100*scale:
+                left += f
+                if c: raise SystemExit("Title escaped parent clip")
+            else:
+                right += f
+                if f and (not c or pixel(full[0], x, y) != pixel(clipped[0], x, y)):
+                    raise SystemExit("Title changed inside parent clip")
+    if not left or not right:
+        raise SystemExit("Title does not cross parent clip")
+    # First triangle's independently projected edge, away from its strokes.
+    first = parents[0][1][0]
+    for y in range(132*scale if scale == 1 else 266, 137*scale if scale == 1 else 271):
+        edge = scale*487 - .75*(y + .5 - scale*119)
+        for x in (math.floor(edge-.5), math.ceil(edge-.5), math.floor(edge-1.5), math.ceil(edge+.5)):
+            # At one second smoothstep is one half; source-over alpha is .31.
+            expected = tuple(round(.31*a + .69*b) for a,b in zip(gold,bg)) if x+.5 < edge else bg
+            exact(first, x, y, expected, "corner edge")
+    # The shared diagonal joins (487,119) to (517,269), in slot space.
+    # Probe its nearest pixel and adjacent columns, away from the center glyph.
+    for phase, alpha in ((3, .325), (4, .65)):
+        frame = parents[0][phase][0]
+        expected = tuple(round(alpha*a + (1-alpha)*b) for a,b in zip(mint,bg))
+        for y in range(135*scale, 254*scale):
+            if 180*scale <= y < 210*scale:
+                continue
+            x = round((487 + ((y+.5)/scale-119)/5)*scale-.5)
+            for dx in (-1, 0, 1):
+                exact(frame, x+dx, y, expected, "center diagonal")
+if offset != len(raw):
+    raise SystemExit("Unexpected embedded capture bytes")

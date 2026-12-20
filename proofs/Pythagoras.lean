@@ -46,3 +46,35 @@ theorem shoelace (a b : Int) :
   simp only [doubledArea, cuts, cross, Int.mul_add, Int.add_mul, Int.mul_assoc, Int.mul_zero, Int.zero_mul, Int.sub_zero]
   have h : a*b = b*a := Int.mul_comm a b
   omega
+
+-- The renderer uses a=3, b=4. Its diagonal P–R divides the center
+-- into PQR and PRS; Q and S lie strictly on opposite sides of that line.
+def orientedArea (p q r : Int × Int) : Int :=
+  cross (difference p q) (difference p r)
+
+theorem center_partition (a b : Int) (ha : 0 < a) (hb : 0 < b) :
+    let p := cuts a b
+    orientedArea p.1 p.2.1 p.2.2.1 = a*a+b*b ∧
+    orientedArea p.1 p.2.2.1 p.2.2.2 = a*a+b*b ∧
+    orientedArea p.1 p.2.2.1 p.2.1 < 0 ∧
+    orientedArea p.1 p.2.2.1 p.2.2.2 > 0 ∧
+    orientedArea p.1 p.2.1 p.2.2.1 +
+      orientedArea p.1 p.2.2.1 p.2.2.2 = doubledArea a b := by
+  have haa : 0 < a*a := Int.mul_pos ha ha
+  have hbb : 0 < b*b := Int.mul_pos hb hb
+  have h : a*b = b*a := Int.mul_comm a b
+  simp only [cuts, orientedArea, difference, cross, doubledArea,
+    Int.mul_add, Int.add_mul, Int.mul_sub, Int.sub_mul,
+    Int.mul_zero, Int.zero_mul, Int.sub_zero, Int.zero_sub,
+    Int.mul_neg]
+  omega
+
+theorem rendered_center_partition :
+    let p := cuts 3 4
+    orientedArea p.1 p.2.1 p.2.2.1 = 25 ∧
+    orientedArea p.1 p.2.2.1 p.2.2.2 = 25 ∧
+    orientedArea p.1 p.2.2.1 p.2.1 < 0 ∧
+    orientedArea p.1 p.2.2.1 p.2.2.2 > 0 ∧
+    orientedArea p.1 p.2.1 p.2.2.1 +
+      orientedArea p.1 p.2.2.1 p.2.2.2 = doubledArea 3 4 := by
+  decide

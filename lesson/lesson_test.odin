@@ -903,6 +903,29 @@ pythagoras_public_timeline :: proc(t:^testing.T) {
 }
 
 @(test)
+pythagoras_final_instant_is_sampleable :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ steps:[16]k.Step
+ l,e:=explain("Explain Pythagorean theorem",nil,steps[:])
+ if !testing.expect(t,e.code==.None && l.total_ms==13000) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ labels:[64]gp.Label
+ c:=a.Canvas{window=&w,labels=labels[:],bounds={37,29,640,360},scale=1}
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,sample(&c,l,l.total_ms-1))
+ _,err:=ui.commit_frame(&w)
+ testing.expect(t,err==.None)
+ triangles:=0
+ for cmd in ui.window_commands(&w) {if cmd.shape==.Triangle {triangles+=1}}
+ testing.expect_value(t,triangles,6)
+ testing.expect(t,ui.begin_frame(&w,{0,0,900,500})==.None)
+ testing.expect(t,!sample(&c,l,l.total_ms))
+ ui.abort_frame(&w)
+}
+
+@(test)
 pythagoras_public_construction_transitions :: proc(t:^testing.T) {
  defer free_all(context.temp_allocator)
  steps:[16]k.Step
@@ -950,5 +973,55 @@ pythagoras_angle_ray_and_arc :: proc(t:^testing.T) {
   }
   testing.expect(t,ray)
   if ms==500 {testing.expect(t,arc)}
+ }
+}
+
+@(test)
+pythagoras_embedded_clip_and_abort_frame :: proc(t:^testing.T) {
+ defer free_all(context.temp_allocator)
+ steps:[16]k.Step
+ known:=[1]string{"angle"}
+ lesson,issue:=explain("pythagoras",known[:],steps[:])
+ if !testing.expect(t,issue.code==.None) {return}
+ w:ui.Window
+ ui.window_init(&w)
+ defer ui.window_close(&w)
+ for scale in ([2]f32{1,2}) {
+  labels:[64]gp.Label
+  labels[0].text="host prefix"
+  labels[63].text="tail sentinel"
+  c:=a.Canvas{window=&w,labels=labels[:],count=1,bounds={37,29,640,360},scale=scale}
+  host:=ui.Rect{0,0,900,500}
+  parent:=ui.Rect{100,80,300,200}
+  testing.expect(t,ui.begin_frame(&w,host)==.None)
+  testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+  testing.expect(t,ui.push_clip(&w,parent)==.None)
+  clips:=w.buffers[1-w.committed].clips
+  effective,_:=ui.raster_bounds(c.bounds,clips[len(clips)-1])
+  testing.expect(t,sample(&c,lesson,7999))
+  testing.expect(t,c.count>3 && labels[0].text=="host prefix" && labels[63].text=="tail sentinel")
+  for item in labels[1:c.count] {testing.expect_value(t,item.clip,effective)}
+  testing.expect(t,ui.pop_clip(&w)==.None)
+  _,err:=ui.commit_frame(&w)
+  testing.expect(t,err==.None)
+  previous:=make([]ui.Command,len(ui.window_commands(&w)),context.temp_allocator)
+  copy(previous,ui.window_commands(&w))
+  // Leave room for almost all labels so the construction has already staged geometry.
+  limit:=c.count-1
+  labels[limit].text="capacity sentinel"
+  c.labels=labels[:limit]
+  c.count=1
+  testing.expect(t,ui.begin_frame(&w,host)==.None)
+  testing.expect(t,ui.add_decoration(&w,{1,2,3,4},.Ordinary,a.INK)==.None)
+  testing.expect(t,ui.push_clip(&w,parent)==.None)
+  testing.expect(t,!sample(&c,lesson,7999) && c.failed && c.count==limit)
+  testing.expect_value(t,labels[0].text,"host prefix")
+  testing.expect_value(t,labels[limit].text,"capacity sentinel")
+  testing.expect_value(t,labels[63].text,"tail sentinel")
+  for item in labels[1:c.count] {testing.expect_value(t,item.clip,effective)}
+  testing.expect(t,ui.pop_clip(&w)==.None)
+  ui.abort_frame(&w)
+  actual:=ui.window_commands(&w)
+  if testing.expect(t,len(actual)==len(previous)) {for cmd,i in actual {testing.expect_value(t,cmd,previous[i])}}
  }
 }

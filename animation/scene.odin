@@ -165,7 +165,10 @@ valid_canvas :: proc(c:^Canvas) -> bool {
 sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
 	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Pythagoras) {return false}
 	t := f64(elapsed(now,0,duration))/f64(duration)
+	entry_count := c.count
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
+	clips := c.window.buffers[1-c.window.committed].clips
+	label_clip,_ := ui.raster_bounds(c.bounds,clips[len(clips)-1])
 	rect(c,0,0,1280,720,BG)
 	label(c,68,54,17,"V I K O     /     M A T H E M A T I C S",MINT)
 	titles := [Visual]string{.Sine="From a circle to a sine wave",.Derivative="The slope of a curve",.Integral="Accumulating area",.Shear="How a matrix moves a vector",.Pythagoras="Pythagoras by area"}
@@ -178,7 +181,9 @@ sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
     case .Shear: shear(c,t)
     case .Pythagoras: pythagoras(c,t)
 	}
-	return ui.pop_clip(c.window) == .None && !c.failed
+	clip_error := ui.pop_clip(c.window)
+	for i in entry_count..<c.count {c.labels[i].clip = label_clip}
+	return clip_error == .None && !c.failed
 }
 
 Shear_Geometry :: struct { s: f64, first, second, joint, tip: Point }
@@ -286,20 +291,9 @@ shear :: proc(c:^Canvas,t:f64) {
 }
 
 // The four fixed cuts are quarter turns of one another; no triangle deforms.
-// Fill a convex polygon with horizontal strips, keeping all paint in the UI API.
-fill_convex :: proc(c:^Canvas, vertices:[]Point, color:Color) {
- for y:=180; y<600; y+=3 {
-  scan:=f64(y)+1.5
-  left,right:=f64(1e9),f64(-1e9)
-  for i in 0..<len(vertices) {
-   a,b:=vertices[i],vertices[(i+1)%len(vertices)]
-   if (a.y<=scan && scan<b.y) || (b.y<=scan && scan<a.y) {
-    x:=a.x+(scan-a.y)*(b.x-a.x)/(b.y-a.y)
-    left=min(left,x); right=max(right,x)
-   }
-  }
-  if right>left {rect(c,left,f64(y),right-left,3,color)}
- }
+triangle_fill :: proc(c:^Canvas, a,b,d:Point, color:Color) {
+ if c.failed {return}
+ c.failed = ui.add_triangle(c.window,point(c,a),point(c,b),point(c,d),color) != .None
 }
 
 pythagoras_geometry :: proc(a,b:f64) -> (corners,cuts:[4]Point, ok:bool) {
@@ -362,12 +356,14 @@ pythagoras :: proc(c:^Canvas,t:f64) {
   start := 0.7 if i == 0 else 2.0+f64(i-1)*0.65
   opacity := reveal(sec,start,start+0.6)
   if opacity > 0 {
-   triangle := [3]Point{corners[i],cuts[i],cuts[(i+3)%4]}
-   fill_convex(c,triangle[:],fade_color(GOLD,0.62*opacity))
+   triangle_fill(c,corners[i],cuts[i],cuts[(i+3)%4],fade_color(GOLD,0.62*opacity))
   }
  }
  center := reveal(sec,8,8.5)
- if center > 0 {fill_convex(c,cuts[:],fade_color(MINT,0.65*center))}
+ if center > 0 {
+  triangle_fill(c,cuts[0],cuts[1],cuts[2],fade_color(MINT,0.65*center))
+  triangle_fill(c,cuts[0],cuts[2],cuts[3],fade_color(MINT,0.65*center))
+ }
  for i in 0..<4 {
   partial_line(c,corners[i],corners[(i+1)%4],reveal(sec,f64(i)*0.22,f64(i)*0.22+0.65),INK,3)
   start := 0.7 if i == 0 else 2.0+f64(i-1)*0.65

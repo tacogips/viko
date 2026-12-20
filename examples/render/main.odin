@@ -26,6 +26,7 @@ run :: proc() -> bool {
 	plan:k.Lesson
 	history:=os.args[1]=="history"
 	if os.args[1]=="ownership-check" {return ownership_capture_check()}
+	if os.args[1]=="pythagoras-embedded" {return pythagoras_embedded_capture()}
 	if os.args[1]=="pythagoras-slot" {return pythagoras_slot_capture()}
 	if !found && !all && !history {
 		program,issue:=lesson.explain(os.args[1],nil,storage[:])
