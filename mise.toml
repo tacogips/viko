@@ -31,7 +31,7 @@ windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
 _.path = ["./bin"]
 
 [tasks.prepare]
-run = "python -B cli/build_paths.py"
+run = "python -B vendor/raven/cli/build_paths.py --project ."
 
 [tasks."test:knowledge"]
 depends = ["prepare"]

@@ -28,9 +28,9 @@ Capture Raven's active output before changing HOME, then prepare only if absent:
 
 ```sh
 root=$(python3 -B scripts/odin_paths.py) || exit $?
-output=$(raven home) || exit $? # Before bootstrap: python -B cli/build_paths.py --print-home
+output=$(raven home) || exit $? # Before bootstrap: python -B vendor/raven/cli/build_paths.py --project "$PWD" --print-home
 if [ ! -e .raven ] && [ ! -L .raven ]; then
-  python -B cli/build_paths.py --project "$PWD" || exit $?
+  python -B vendor/raven/cli/build_paths.py --project "$PWD" || exit $?
 fi
 [ -d .raven ] && [ "$(cd .raven && pwd -P)" = "$output" ] || exit 1
 ```
