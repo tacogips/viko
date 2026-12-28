@@ -5,6 +5,12 @@ elapsed :: proc(now, start, duration: u64) -> u64 {
 	return min(now-min(now,start),duration)
 }
 
+// Sample the clamped playhead as a fraction of the scene duration.
+progress_at :: proc(now, duration: u64) -> f64 {
+	if duration == 0 {return 0}
+	return f64(elapsed(now, 0, duration)) / f64(duration)
+}
+
 Transport :: struct {
 	now,duration: u64,
 	running: bool,

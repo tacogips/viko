@@ -15,6 +15,7 @@ Clone with submodules initialized. Use mise to install the pinned tools.
 ```sh
 git submodule update --init
 mise install
+mise run prepare
 mise run build
 .raven/viko all 150 | ffmpeg -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p math.mp4
 ```
@@ -64,7 +65,23 @@ Use `Plane`, `project` and `unproject` to convert between mathematical coordinat
 
 ## Verification
 
-`mise run --jobs 1 test` runs the aggregate checks, including package verification, renderer captures, proofs and model replay. `mise run prove` checks time clamping, monotonicity, a secant polynomial identity and the midpoint quadrature formula for x² on [0,3] in Lean. The proofs cover exact arithmetic. Odin tests separately compare floating-point areas against the formula for 2 through 64 rectangles. `mise run model` simulates a bounded transport in Quint and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
+Run the formal checks with the project’s pinned Raven:
+
+```sh
+mise run prepare
+mise exec -- raven verify --list
+mise exec -- raven verify --jobs 2
+```
+
+`prepare` builds the first Raven binary in `bin/` before creating `.raven`.
+`mise run verify:formal` combines bootstrap and verification. Raven discovers all five
+Lean proofs, checks the transport model, and replays 12 seeded traces and one
+directed trace against Odin. The Lean proofs cover exact arithmetic. The transport
+replay exercises the production cursor, running state, Pythagoras phase and Taylor degree.
+
+`mise run --jobs 1 test` also runs package verification, offscreen renderer captures,
+lesson and animation tests, and the exported Taylor numeric comparison.
+See the [Raven migration inventory](docs/migration/ravenuse-viko.md) for task coverage.
 
 See [design references](docs/viko/references.md) and the [lesson compiler plan](docs/viko/design.md).
 

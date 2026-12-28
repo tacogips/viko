@@ -3,7 +3,9 @@
 Use the odin-coding skill for package changes, raven-quint for state machines
 and raven-lean for verified algorithms. Work from a reviewed invariant or theorem,
 implement the smallest change that satisfies it, then run `mise run test`.
-Keep generated traces and binaries under .raven. Check in a minimized failing
+Use `mise run verify:formal` for Raven discovery, proofs, model checks and replay.
+Inspect the plan with `mise exec -- raven verify --list`.
+Keep generated traces and verification binaries under .raven. Check in a minimized failing
 trace under tests when it becomes a regression test.
 
 Use the homebrew-release skill for Odin CLI archives, GitHub Releases for
@@ -24,13 +26,15 @@ name in the build root. For isolated runs use `mktemp -d "$root/run.XXXXXXXX"`.
 Point TMPDIR, TMP and TEMP at that private run directory and clean up only
 that run on exit. Keep Raven traces and verification binaries under `.raven`.
 
-Capture Raven's active output before changing HOME, then prepare only if absent:
+Bootstrap with `mise run build:raven` if Raven is unavailable, then use
+`mise exec --` to put the project binary on PATH. Capture Raven’s active output
+before changing HOME, then prepare only if absent:
 
 ```sh
 root=$(python3 -B scripts/odin_paths.py) || exit $?
-output=$(raven home) || exit $? # Before bootstrap: python -B vendor/raven/cli/build_paths.py --project "$PWD" --print-home
+output=$(raven home) || exit $?
 if [ ! -e .raven ] && [ ! -L .raven ]; then
-  python -B vendor/raven/cli/build_paths.py --project "$PWD" || exit $?
+  raven builds prepare --project "$PWD" || exit $?
 fi
 [ -d .raven ] && [ "$(cd .raven && pwd -P)" = "$output" ] || exit 1
 ```

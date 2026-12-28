@@ -165,7 +165,7 @@ valid_canvas :: proc(c:^Canvas) -> bool {
 // Supply a 16:9 rectangle, enough label slots and a live temporary allocator.
 sample :: proc(c:^Canvas,v:Visual,now,duration:u64) -> bool {
 	if !valid_canvas(c) || duration == 0 || int(v) < 0 || int(v) > int(Visual.Taylor) {return false}
-	t := f64(elapsed(now,0,duration))/f64(duration)
+	t := progress_at(now, duration)
 	entry_count := c.count
 	if ui.push_clip(c.window,c.bounds) != .None {return false}
 	clips := c.window.buffers[1-c.window.committed].clips

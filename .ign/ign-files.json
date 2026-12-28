@@ -40,7 +40,6 @@
     "specs/kv_lease.qnt",
     "src/main.odin",
     "tests/_port_base_common.py",
-    "tests/build_paths.py",
     "tests/codegen_negative/keyword_field.qnt",
     "tests/codegen_negative/plain_action.qnt",
     "tests/itf/bad_bigint_leading_zero.json",

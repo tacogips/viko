@@ -16,19 +16,35 @@ module transport {
   var op: str
   var input: int
   action init = all {cursor' = 0, degree' = degreeAt(0), phase' = scenePhase(0), running' = false, prior' = 0, priorRunning' = false, op' = "init", input' = 0}
+  action move(kind: str, x: int, destination: int, active: bool): bool = all {
+    prior' = cursor, priorRunning' = running, input' = x, op' = kind,
+    cursor' = destination, running' = active, phase' = scenePhase(destination), degree' = degreeAt(destination)
+  }
+  action seek(x: int): bool = move("seek", x, if (x > 10) 10 else x, running and x < 10)
+  action play(x: int): bool = move("play", x, cursor, cursor < 10)
+  action pause(x: int): bool = move("pause", x, cursor, false)
+  action tick(x: int): bool = move("tick", x,
+    if (running) (if (cursor + x > 10) 10 else cursor + x) else cursor,
+    running and cursor + x < 10)
   action step = {
     nondet x = 0.to(12).oneOf()
-    all {
-      prior' = cursor, priorRunning' = running, input' = x,
-      any {
-        all {op' = "seek", degree' = degreeAt(if (x > 10) 10 else x), phase' = scenePhase(if (x > 10) 10 else x), cursor' = if (x > 10) 10 else x, running' = (running and x < 10)},
-        all {op' = "play", degree' = degreeAt(cursor), phase' = scenePhase(cursor), cursor' = cursor, running' = (cursor < 10)},
-        all {op' = "pause", degree' = degreeAt(cursor), phase' = scenePhase(cursor), cursor' = cursor, running' = false},
-        all {op' = "tick", degree' = degreeAt(if (running) (if (cursor+x > 10) 10 else cursor+x) else cursor), phase' = scenePhase(if (running) (if (cursor+x > 10) 10 else cursor+x) else cursor), cursor' = if (running) (if (cursor+x > 10) 10 else cursor+x) else cursor,
-             running' = (running and cursor+x < 10)}
-      }
-    }
+    any {seek(x), play(x), pause(x), tick(x)}
   }
+
+  // Deterministically exercise both directions, repeated seeks and a paused tick.
+  run directedTest = init
+    .then(tick(2))
+    .then(seek(3))
+    .then(seek(6))
+    .then(seek(8))
+    .then(seek(3))
+    .then(seek(3))
+    .then(seek(5))
+    .then(seek(0))
+    .then(play(0))
+    .then(tick(12))
+    .then(seek(12))
+    .expect(safe)
   val stage1 = degree == 1
   val stage3 = degree == 3
   val stage5 = degree == 5

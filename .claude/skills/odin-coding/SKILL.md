@@ -3,7 +3,7 @@ name: odin-coding
 description: Implement, build and test Odin packages with mise and Raven.
 ---
 
-Start with `mise install` in a trusted checkout. Run `mise exec -- odin check src`
+Start with `mise install` and `mise run prepare` in a trusted checkout. Run `mise exec -- odin check src`
 and `mise exec -- odin check replay` for fast feedback. Use `mise run build` for the
 linked application. Keep transitions in a package independent of IO. Choose fixed
 integer widths at the FFI boundary and document overflow and allocation ownership.
