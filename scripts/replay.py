@@ -4,15 +4,22 @@ from pathlib import Path
 import subprocess
 import sys
 
+raven = ".raven/raven"
 if "RAVEN_RUN_DIR" not in os.environ:
-    os.execv(".raven/raven", [".raven/raven", "builds", "run", "--",
-                              sys.executable, "-B", __file__, *sys.argv[1:]])
+    os.execv(raven, [raven, "builds", "run", "--",
+                     sys.executable, "-B", __file__, *sys.argv[1:]])
 
 directory = Path(os.environ["RAVEN_RUN_DIR"])
+ready = subprocess.check_output([raven, "veil", "install", "--check"], text=True)
+status, _, quint_home = ready.partition("\n")[0].partition(" ")
+if status != "ready" or not Path(quint_home).is_absolute():
+    raise SystemExit("Raven did not report a ready Veil installation")
+# Reuse Raven's pinned Rust evaluator for the existing sample and trace counts.
 subprocess.run(["quint", "run", "specs/transport.qnt", "--backend", "rust",
                 "--invariant", "safe", "--max-samples", "200", "--max-steps", "50",
                 "--seed", "42", "--n-traces", "12", "--out-itf",
-                str(directory / "trace-{seq}.itf.json")], check=True)
+                str(directory / "trace-{seq}.itf.json")], check=True,
+               env=dict(os.environ, QUINT_HOME=quint_home))
 # Directed inputs exercise both directions across stage boundaries, repetition,
 # paused ticks, and clamping. Expected states are calculated from the model.
 directed = [("tick", 2), ("seek", 3), ("seek", 6), ("seek", 8),

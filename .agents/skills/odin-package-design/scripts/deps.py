@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,10 @@ def main():
         parser.error("expected an attribute name")
     attributes = ["-custom-attribute:" + ",".join(args.attribute)] if args.attribute else []
     active = root / ".raven"
-    candidates = (root / "vendor/raven/cli/build_paths.py", root / "cli/build_paths.py")
+
+    def raven_sources(path):
+        return any((path / "cli" / name).is_file() for name in ("build_paths.odin", "build_paths.py"))
+
     metadata = root / ".gitmodules"
     declared_resolvers = []
     if metadata.is_file():
@@ -64,19 +68,32 @@ def main():
                 repository = url.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
                 if (path == "vendor/raven" or section == "submodule.raven"
                         or repository in ("raven", "raven.git")):
-                    if not path or not (root / path / "cli/build_paths.py").is_file():
+                    if not path or not raven_sources(root / path):
                         print(f"Raven submodule is not initialized; initialize {path or section} before continuing", file=sys.stderr)
                         return 1
-                    declared_resolvers.append(root / path / "cli/build_paths.py")
+                    declared_resolvers.append(root / path)
         except (OSError, subprocess.CalledProcessError, ValueError) as error:
             print(f"Cannot read submodule declarations: {error}", file=sys.stderr)
             return 1
-    resolver = next((p for p in (candidates[0], *declared_resolvers, candidates[1]) if p.is_file()), None)
+    resolver = next((p for p in (root / "vendor/raven", *declared_resolvers, root) if raven_sources(p)), None)
     if resolver:
-        command = [sys.executable, "-I", "-B", str(resolver), "--project", str(root)]
+        project = ["--project", str(root)]
+        legacy = resolver / "cli/build_paths.py"
+        if legacy.is_file():
+            prepare = [sys.executable, "-I", "-B", str(legacy), *project]
+            configured = [*prepare, "--print-path"]
+            current = [*prepare, "--print-home"]
+        else:
+            raven = shutil.which(str(active / "raven")) or shutil.which(str(root / "bin/raven"))
+            if not raven:
+                print("Build the pinned Raven CLI before checking package dependencies", file=sys.stderr)
+                return 1
+            prepare = [raven, "builds", "prepare", *project]
+            configured = [raven, "builds", "path", *project]
+            current = [raven, "home", *project]
 
-        def query(flag):
-            result = subprocess.run([*command, flag], stdout=subprocess.PIPE)
+        def query(command):
+            result = subprocess.run(command, stdout=subprocess.PIPE)
             if result.returncode:
                 raise RuntimeError("Raven path lookup failed")
             value = os.fsdecode(result.stdout.removesuffix(b"\n"))
@@ -85,16 +102,16 @@ def main():
             return Path(value)
 
         try:
-            expected = query("--print-path")
+            expected = query(configured)
             if expected.is_symlink():
                 raise RuntimeError("configured Raven destination is a symlink")
             if os.path.lexists(active):
                 if not active.is_symlink() or not active.is_dir() or active.resolve(strict=True) != expected:
                     raise RuntimeError("active Raven home does not match configured placement")
-            result = subprocess.run(command)
+            result = subprocess.run(prepare)
             if result.returncode:
                 return result.returncode
-            work = query("--print-home")
+            work = query(current)
             if (expected.is_symlink() or not active.is_symlink() or not active.is_dir()
                     or work != expected or active.resolve(strict=True) != expected):
                 raise RuntimeError("prepared Raven home does not match configured placement")

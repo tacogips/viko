@@ -1,7 +1,6 @@
 [tools]
 python = "3.13.18"
 odin = "dev-2026-12"
-java = "temurin-21.0.13.1+2.0.LTS"
 
 [tools."github:quint-co/quint"]
 version = "0.35.0"
@@ -31,15 +30,14 @@ windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
 _.path = ["./bin"]
 
 [tasks.prepare]
-run = "python -B vendor/raven/cli/build_paths.py --project ."
+depends = ["build:raven"]
 
 [tasks."test:knowledge"]
 depends = ["prepare"]
 run = ["odin test knowledge -vet -out:.raven/knowledge-test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true", "odin run knowledge/public_check -vet -out:.raven/consumer"]
 
 [tasks."build:raven"]
-depends = ["prepare"]
-run = "odin build vendor/raven/cli -out:.raven/raven"
+run = "python -B scripts/build_raven.py"
 
 [tasks.prove]
 depends = ["build:raven"]
@@ -47,7 +45,12 @@ run = [".raven/raven lean prove proofs/Timeline.lean", ".raven/raven lean prove 
 
 [tasks.model]
 depends = ["build:raven"]
-run = [".raven/raven quint check specs/transport.qnt", "odin build tests/replay -collection:gekko=vendor/gekko -vet -out:.raven/replay", ".raven/raven builds run -- python -B scripts/replay.py"]
+run = [
+    ".raven/raven quint check specs/transport.qnt",
+    ".raven/raven quint verify specs/transport.qnt --invariant safe",
+    "odin build tests/replay -collection:gekko=vendor/gekko -vet -out:.raven/replay",
+    ".raven/raven builds run -- python -B scripts/replay.py",
+]
 
 [tasks."test:animation"]
 depends = ["prepare"]

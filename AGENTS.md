@@ -49,14 +49,14 @@ name in the build root. For isolated runs use `mktemp -d "$root/run.XXXXXXXX"`.
 Point TMPDIR, TMP and TEMP at that private run directory and clean up only
 that run on exit. Keep Raven traces and verification binaries under `.raven`.
 
-Capture Raven's active output before changing HOME, then prepare only if absent:
+Bootstrap Raven as needed and capture its active output before changing HOME:
 
 ```sh
 root=$(python3 -B scripts/odin_paths.py) || exit $?
-output=$(raven home) || exit $? # Before bootstrap: python -B vendor/raven/cli/build_paths.py --project "$PWD" --print-home
-if [ ! -e .raven ] && [ ! -L .raven ]; then
-  python -B vendor/raven/cli/build_paths.py --project "$PWD" || exit $?
+if [ ! -x .raven/raven ]; then
+  mise run build:raven || exit $?
 fi
+output=$(.raven/raven home) || exit $?
 [ -d .raven ] && [ "$(cd .raven && pwd -P)" = "$output" ] || exit 1
 ```
 

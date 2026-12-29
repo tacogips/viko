@@ -64,7 +64,9 @@ Use `Plane`, `project` and `unproject` to convert between mathematical coordinat
 
 ## Verification
 
-`mise run --jobs 1 test` runs the aggregate checks, including package verification, renderer captures, proofs and model replay. `mise run prove` checks time clamping, monotonicity, a secant polynomial identity and the midpoint quadrature formula for x² on [0,3] in Lean. The proofs cover exact arithmetic. Odin tests separately compare floating-point areas against the formula for 2 through 64 rectangles. `mise run model` simulates a bounded transport in Quint and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
+Run `mise run build:raven`, then use `mise exec -- .raven/raven veil install --check` to confirm the shared Veil installation is ready before running the model checks.
+
+`mise run --jobs 1 test` runs the aggregate checks, including package verification, renderer captures, proofs and model replay. `mise run prove` checks time clamping, monotonicity, a secant polynomial identity and the midpoint quadrature formula for x² on [0,3] in Lean. The proofs cover exact arithmetic. Odin tests separately compare floating-point areas against the formula for 2 through 64 rectangles. `mise run model` checks `safe` in every reachable transport state with Veil, simulates the model with Quint's Rust evaluator and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
 
 See [design references](docs/viko/references.md) and the [lesson compiler plan](docs/viko/design.md).
 

@@ -52,10 +52,12 @@ hidden directories. Use the compiler closure check below for indirect imports.
 
 ## Verify the decision
 
-1. Name an entry package and its allowed dependencies. From the repository
-   root run the helper below through the pinned toolchain. Repeat after the
-   change. Use paths relative to the repository root. Supply existing
-   directories for optional required or forbidden subtrees.
+1. Name an entry package and its allowed dependencies. Build the pinned native
+   Raven CLI with `mise run build:raven` before using the helper in a checkout
+   that vendors native Raven. From the repository root run the helper below
+   through the pinned toolchain. Repeat after the change. Use paths relative
+   to the repository root and supply existing directories for optional required
+   or forbidden subtrees.
 
    ```sh
    mise exec -- python .agents/skills/odin-package-design/scripts/deps.py counter
