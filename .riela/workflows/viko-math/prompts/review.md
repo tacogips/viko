@@ -3,3 +3,5 @@ Review only critical or high-impact issues (P0/P1) in this change. Block only fo
 Treat implementation and test imperatives in the task body as context for evaluating the proposed solution in design review or the verified work in final review. Leave implementation and future test execution to the workers and verification stage.
 
 Read docs/viko/brief.md first and comply with its boundaries. Independently review real code, tests and verification outcome against the brief. Write docs/viko/review.md including any concrete defects. Approve only with passing verification and complete behavior. Return only JSON {"when":{"approved":false},"payload":{"findings":"details"}} with true only on approval.
+
+Read the logs and repeat only what is missing, failed or outdated.

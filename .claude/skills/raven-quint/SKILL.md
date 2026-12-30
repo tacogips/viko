@@ -5,7 +5,9 @@ description: Specify transitions in Quint and reproduce ITF divergences in Odin.
 
 Write the invariant independently of the implementation. Record the operation and
 all inputs in the post-state, using op = "init" initially. Check with
-`mise exec -- raven quint check MODEL` and `mise run verify:formal`. Add typed dispatch callbacks
+`mise exec -- raven quint check MODEL` and `mise run verify:formal`. For a rule that must hold,
+run `mise exec -- raven quint verify MODEL --invariant NAME`. For a witness or mutant, run
+`mise exec -- raven quint refute MODEL NAME`. Exit 3 means no verdict. Add typed dispatch callbacks
 in replay and compare every observable after initialization and each action.
 Never populate actual outputs from expected fields. Retain the failing ITF path and seed. Use `mise exec -- raven quint shrink INPUT NEW_FILE` for
 deterministic step failures. Replay the shortened file before and after fixing

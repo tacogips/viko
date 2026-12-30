@@ -37,9 +37,8 @@ The tap suffixes for macOS are `darwin-arm64` and `darwin-x64`. Include
 `linux-arm64` or `linux-x64` when supported and tested. Odin calls x64 `amd64`.
 Only advertise platforms backed by verified artifacts.
 
-For the starter's Lean-linked `src`, use `mise run build`. The resulting
-`.raven/app` links to `.raven/libraven.dylib` (Linux `.so`) and the pinned Lean
-runtime. Inspect transitive dependencies and runtime search paths with
+The executable package is `examples/render`, with `-collection:gekko=vendor/gekko`.
+`mise run build` writes `viko` to the directory that `raven home` prints. Inspect transitive dependencies and runtime search paths with
 `otool -L` and `otool -l` on macOS or `readelf -d` on Linux. Supply required
 libraries via declared formula dependencies or redistributable bundled libraries
 in `lib/`. Resolve bundled libraries relative to the installed executable and

@@ -1,9 +1,11 @@
 """Exercise actual offscreen capture and raw frame boundaries, without an encoder."""
-from pathlib import Path
-import subprocess
 import math
+import subprocess
+import sys
 
-renderer = Path(".raven/viko")
+if len(sys.argv) != 2:
+    raise SystemExit("usage: check_render.py RENDERER")
+renderer = sys.argv[1]
 subprocess.run([renderer, "ownership-check", "2"], check=True)
 width, height = 1280, 720
 size = width * height * 4

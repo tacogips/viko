@@ -28,7 +28,8 @@ git submodule update --init --recursive
 mise install
 mise run --jobs 1 test
 mise run build
-.raven/viko taylor 360 | ffmpeg -v error -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p .raven/taylor.mp4
+out="$(mise exec -- raven home)"
+"$out/viko" taylor 360 | ffmpeg -v error -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p "$out/taylor.mp4"
 riela workflow validate viko-math --workflow-definition-dir .riela/workflows
 ```
 

@@ -18,6 +18,8 @@ Transport :: struct {
 
 Action :: enum {Play, Pause, Seek, Tick}
 
+// specs/transport.qnt states these transitions for a duration of 10. Raven checks every state of
+// that model, and tests/replay compares this procedure with its traces.
 advance :: proc(t: Transport, action: Action, ms: u64 = 0) -> Transport {
 	s := t
 	s.now = min(s.now,s.duration)

@@ -1,5 +1,7 @@
 # Viko’s Raven migration
 
+[Direct output and Veil](ravendone-viko.md) supersedes this record’s instructions on `.raven` and `prepare`.
+
 This follows the pinned Raven’s [native helper migration](../../vendor/raven/docs/migration/raven-native.md),
 [bootstrap guide](../../vendor/raven/docs/migration/raven-init.md), and
 [project verification guide](../../vendor/raven/docs/migration/raven-verify.md).
