@@ -11,6 +11,7 @@
   },
   "replays": {
     "tests/replay": {
+      "inputs": [],
       "models": ["specs/transport.qnt"],
       "flags": ["-collection:gekko=vendor/gekko", "-vet"]
     }
