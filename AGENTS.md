@@ -1,10 +1,11 @@
 # Odin development
 
 Use the odin-coding skill for package changes, raven-quint for state machines
-and raven-lean for verified algorithms. Work from a reviewed invariant or theorem
-and implement the smallest change that satisfies it. Verify in the stages below.
-Keep generated traces and binaries under .raven. Check in a minimized failing
-trace under tests when it becomes a regression test.
+and raven-lean for verified algorithms. Work from a reviewed invariant or theorem,
+implement the smallest change that satisfies it, then run `mise run test`.
+Use `mise run verify:formal` for Raven discovery, proofs, model checks and replay.
+Inspect the plan with `mise exec -- raven verify --list`.
+Check in a minimized failing trace under tests when it becomes a regression test.
 
 Use the homebrew-release skill for Odin CLI archives, GitHub Releases for
 Homebrew, tap formula updates and installation checks.
@@ -14,54 +15,40 @@ For Odin package boundaries and dependency checks, use the
 Run `mise run verify:packages` after changing imports. Update its checks
 when replacing the sample packages with your own.
 
-## When to verify
+## Models
 
-Check the idea early and the whole project once. Do not run the complete
-`mise run test` after every change.
+- What must hold: `mise exec -- raven quint verify MODEL --invariant NAME`. What must be
+  violated, a witness or a mutant: `mise exec -- raven quint refute MODEL NAME`.
+- Exit 0 is the expected verdict, 1 the opposite, 2 usage, 3 no verdict. Exit 3 is never
+  a pass. A changed verdict is a finding: report it, do not adjust the model.
+- At most two heavy searches at once, three minutes each.
+- `raven veil install --check` must say `ready`. Installing Veil is a step of the machine,
+  not of this project. Do not set RAVEN_VEIL_HOME here.
 
-1. **Design.** For a new or changed state machine, write the Quint model and its
-   invariant, simulate it, then model check it. For a verified algorithm, write
-   the Lean theorem to be proved. Do this before writing the Odin code: a wrong
-   model costs minutes here and a rewrite later.
-2. **While coding.** Run `odin check` on the changed package, its own tests, and
-   the safety or package checks of this file that apply.
-3. **When a part is finished.** Run only the models and proofs of that part, and
-   replay its traces against the real Odin code.
-4. **Final version, before a merge or release.** Run the complete `mise run test`
-   once. Repeat it if anything it checks changes afterwards; a change to prose
-   alone needs no repeat.
+## Fewer runs
 
-An intermediate review runs the checks of the change, not the complete test. Name
-the checks left for stage 4 in the report. If a change reaches shared code, also
-run the tests of the packages that import it.
+- While coding: `odin check` and the tests of the changed package.
+- Part finished: only its models and proofs, with `mise exec -- raven verify PATH`.
+- Review: read the logs. Repeat only what is missing, failed or outdated.
+- Same inputs, options and Raven commit already passed: reuse the result.
+- Complete test suite: once, before the merge.
 
-Use models and proofs where they pay off: several states, concurrency, recovery
-after a crash, and calculations that must be exact. Plain commands, formatting
-and configuration need ordinary tests only.
+## Output and temporary files
 
-## Temporary files
+`mise run build:raven` builds the pinned Raven to the ignored `bin/raven`.
+Write disposable files to `$RAVEN_RUN_DIR` below `raven builds run -- PROGRAM`.
+Write lasting output to the directory that `raven home --create` prints. Quote the
+path. Give a script the path of the program it tests as an argument.
+In a checkout with old `.raven` links run `bin/raven builds unlink` once.
 
-Resolve `root=$(python3 -B scripts/odin_paths.py)` before changing HOME.
-This creates `$ODIN_BUILD_ROOT/<checkout>-<hash>`, where ODIN_BUILD_ROOT
-defaults to `$HOME/.builds/odin`. The hash is the first 12 hexadecimal digits
-of SHA-256 of the canonical absolute checkout path. Never hardcode a checkout
-name in the build root. For isolated runs use `mktemp -d "$root/run.XXXXXXXX"`.
-Point TMPDIR, TMP and TEMP at that private run directory and clean up only
-that run on exit. Keep Raven traces and verification binaries under `.raven`.
+For scratch of the Odin compiler `python3 -B scripts/odin_paths.py` creates and prints
+`$ODIN_BUILD_ROOT/<checkout>-<hash>` (default root `$HOME/.builds/odin`). Never hardcode
+a checkout name. Use `mktemp -d "$root/run.XXXXXXXX"` for a run, point TMPDIR, TMP and
+TEMP at it, and remove only that run on exit.
 
-Bootstrap Raven as needed and capture its active output before changing HOME:
+Capture both directories before changing HOME, because each can depend on it:
 
-```sh
-root=$(python3 -B scripts/odin_paths.py) || exit $?
-if [ ! -x .raven/raven ]; then
-  mise run build:raven || exit $?
-fi
-output=$(.raven/raven home) || exit $?
-[ -d .raven ] && [ "$(cd .raven && pwd -P)" = "$output" ] || exit 1
-```
+    root=$(python3 -B scripts/odin_paths.py) || exit $?
+    output=$(mise exec -- raven home --create) || exit $?
 
-Only then switch HOME. Create scratch under the captured root and Raven
-artifacts under the captured output; do not recompute them after the switch.
-Use `raven builds path` for migration planning. Preparation can publish the
-Raven link and then fail on a dangling `_apalache-out`; exit immediately under
-the original HOME and retry in a separate invocation, preserving both links.
+For raven commands after the change set RAVEN_BUILD_ROOT to an absolute parent directory.

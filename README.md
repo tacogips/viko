@@ -16,17 +16,18 @@ Clone with submodules initialized. Use mise to install the pinned tools.
 git submodule update --init
 mise install
 mise run build
-.raven/viko all 150 | ffmpeg -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p math.mp4
+out="$(mise exec -- raven home)"
+"$out/viko" all 150 | ffmpeg -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p math.mp4
 ```
 
-Choose `sine`, `derivative`, `integral`, `shear`, `pythagoras`, `taylor` or `all`. For Taylor directly use `.raven/viko taylor 5 > .raven/taylor.bgra`; for the full prerequisite lesson use `.raven/viko "Explain Taylor series" 5 > .raven/taylor-lesson.bgra`. For the matrix lesson and its prerequisites, run `.raven/viko "行列を説明して" 121 > .raven/matrix.bgra` (or use `Explain matrix`). The second argument is the frame count per scene, including both endpoints. FFmpeg is an optional external encoder. The library has no subprocess or video codec dependency.
+Choose `sine`, `derivative`, `integral`, `shear`, `pythagoras`, `taylor` or `all`. For Taylor directly use `"$out/viko" taylor 5 > "$out/taylor.bgra"`; for the full prerequisite lesson use `"$out/viko" "Explain Taylor series" 5 > "$out/taylor-lesson.bgra"`. For the matrix lesson and its prerequisites, run `"$out/viko" "行列を説明して" 121 > "$out/matrix.bgra"` (or use `Explain matrix`). The second argument is the frame count per scene, including both endpoints. FFmpeg is an optional external encoder. The library has no subprocess or video codec dependency.
 
 ## From a topic to an animated explanation
 
 [Watch the sine lesson](docs/examples/sine.mp4) · [Watch a history diagram](docs/examples/history.mp4)
 
 ```sh
-.raven/viko '正弦を説明して' 300 | ffmpeg -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p sine.mp4
+"$out/viko" '正弦を説明して' 300 | ffmpeg -f rawvideo -pix_fmt bgra -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p sine.mp4
 ```
 
 The example accepts a catalog name or alias and a small set of request forms such as `Explain derivative`, `微分を可視化して` and `積分について教えて`. Labels in the sample catalog are in English. This is deterministic lookup and planning. Arbitrary prose, image interpretation, LLM calls, audio narration and TeX typesetting are outside the current implementation.
@@ -64,10 +65,26 @@ Use `Plane`, `project` and `unproject` to convert between mathematical coordinat
 
 ## Verification
 
-Run `mise run build:raven`, then use `mise exec -- .raven/raven veil install --check` to confirm the shared Veil installation is ready before running the model checks.
+Build the project’s pinned Raven and install Veil once per machine before running the formal checks.
 
-`mise run --jobs 1 test` runs the aggregate checks, including package verification, renderer captures, proofs and model replay. `mise run prove` checks time clamping, monotonicity, a secant polynomial identity and the midpoint quadrature formula for x² on [0,3] in Lean. The proofs cover exact arithmetic. Odin tests separately compare floating-point areas against the formula for 2 through 64 rectangles. `mise run model` checks `safe` in every reachable transport state with Veil, simulates the model with Quint's Rust evaluator and replays ITF traces against Odin. `mise run test:animation` checks the embedded frame, clipping and overflow boundaries. These checks cover transport and layout, not the mathematical truth of arbitrary authored lessons.
+```sh
+mise run build:raven
+mise exec -- raven veil install
+mise exec -- raven verify --list
+mise run verify:formal
+```
+
+Output goes to the directory that `raven home` prints. In a checkout with old `.raven` links run `bin/raven builds unlink` once.
+`mise run verify:formal` combines bootstrap and verification. Raven discovers all five
+Lean proofs, simulates the transport model, and replays 12 seeded traces and one
+directed trace against Odin. Veil visits all 1093 reachable states of the transport model.
+The Lean proofs cover exact arithmetic. The transport replay exercises the production cursor,
+running state, Pythagoras phase and Taylor degree.
+
+`mise run --jobs 1 test` also runs package verification, offscreen renderer captures,
+lesson and animation tests, and the exported Taylor numeric comparison.
+See the [Raven migration inventory](docs/migration/ravendone-viko.md) for task coverage.
 
 See [design references](docs/viko/references.md) and the [lesson compiler plan](docs/viko/design.md).
 
-Pythagoras construction: `.raven/viko pythagoras 13 > .raven/proof.bgra`. For the prerequisite and construction together, use `.raven/viko "Explain Pythagorean theorem" 14 > .raven/lesson.bgra`.
+Pythagoras construction: `"$out/viko" pythagoras 13 > "$out/proof.bgra"`. For the prerequisite and construction together, use `"$out/viko" "Explain Pythagorean theorem" 14 > "$out/lesson.bgra"`.

@@ -52,27 +52,23 @@ hidden directories. Use the compiler closure check below for indirect imports.
 
 ## Verify the decision
 
-1. Name an entry package and its allowed dependencies. Build the pinned native
-   Raven CLI with `mise run build:raven` before using the helper in a checkout
-   that vendors native Raven. From the repository root run the helper below
-   through the pinned toolchain. Repeat after the change. Use paths relative
-   to the repository root and supply existing directories for optional required
-   or forbidden subtrees.
+1. Name an entry package and its allowed dependencies. From the repository
+   root run the helper below through the pinned toolchain. Repeat after the
+   change. Use paths relative to the repository root. Supply existing
+   directories for optional required or forbidden subtrees.
 
    ```sh
    mise exec -- python .agents/skills/odin-package-design/scripts/deps.py counter
    ```
 
-   The helper validates configured placement and runs paired preparation on every
-   invocation. If either output conflicts, it exits before compiling. Address
-   the conflicting entry independently before retrying. Follow
-   the pre-HOME preparation sequence in AGENTS.md for isolated runs. Run
+   Run `mise run build:raven` before using the helper. The helper creates or finds the output directory with
+   `raven home --create`. Inspect a conflict that Raven reports before retrying. Run
    `mise run verify:packages` to check the full package graph.
 
    Replace `counter` with the actual entry directory. Reproduce local
    collection flags with `--collection name=path` for each collection.
    Pass each project-defined compiler attribute as `--attribute NAME`.
-   The helper builds an object under .raven and reports the repository
+   The helper builds an object in the output directory and reports the repository
    directories in the compiler's source list. For example, add
    `--forbid vendor/gui` to check a headless library or `--require counter`
    for its consumer. This is a transitive source list for one build.

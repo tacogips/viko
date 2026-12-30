@@ -1,8 +1,11 @@
 """Compare the production sampler with independent Python math and powers."""
 import math
 import subprocess
+import sys
 
-rows = subprocess.check_output([".raven/taylor-numeric"], text=True).splitlines()
+if len(sys.argv) != 2:
+    raise SystemExit("usage: check_taylor_numeric.py SAMPLER")
+rows = subprocess.check_output([sys.argv[1]], text=True).splitlines()
 if len(rows) != 24:
     raise SystemExit(f"Expected 24 Taylor samples, got {len(rows)}")
 for row in rows:

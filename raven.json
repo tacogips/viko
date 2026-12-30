@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "models": {
+    "specs/transport.qnt": {
+      "samples": 200,
+      "steps": 50,
+      "seed": 42,
+      "traces": 12,
+      "verify": ["safe"]
+    }
+  },
+  "replays": {
+    "tests/replay": {
+      "models": ["specs/transport.qnt"],
+      "flags": ["-collection:gekko=vendor/gekko", "-vet"]
+    }
+  }
+}
